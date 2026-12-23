@@ -500,28 +500,12 @@
       padding: 8px 6px;
     }
 
-    .yuki-main {
-      padding: 16px 12px;
-    }
-
     .yuki-header {
       margin-bottom: 24px;
     }
 
-    .yuki-title {
-      margin-bottom: 20px;
-      font-size: clamp(22px, 6vw, 28px);
-    }
-
-    .yuki-grid {
-      grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
-      gap: 12px;
-    }
-
-    .yuki-card {
-      padding: 10px;
-      gap: 8px;
-    }
+    /* [Fase 4a] .yuki-main, .yuki-title, .yuki-grid e .yuki-card no mobile 600
+       consolidados em 06-consolidation.css (regra equivalente a ≤768). */
   }
 
   /* Em celulares estreitos, a navegação vai para uma linha própria. */
@@ -802,36 +786,14 @@
       flex-shrink: 0;
     }
   
-    body[data-theme="yuki"] .yuki-main {
-      padding: 20px 16px;
-    }
-  
-    body[data-theme="yuki"] .yuki-title {
-      margin-bottom: 20px;
-      font-size: clamp(22px, 5vw, 28px);
-    }
-  
     body[data-theme="yuki"] .yuki-header {
       margin-bottom: 24px;
     }
   
-    body[data-theme="yuki"] .yuki-header-bar {
-      align-items: center;
-    }
+    /* [Fase 4a] .yuki-main e .yuki-title no mobile 768 consolidados em 06. */
   
-    body[data-theme="yuki"] .yuki-grid {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 12px;
-    }
-  
-    body[data-theme="yuki"] .yuki-card {
-      padding: 10px;
-      gap: 10px;
-    }
-  
-    body[data-theme="yuki"] .yuki-card-img {
-      aspect-ratio: 4 / 5;
-    }
+    /* [Fase 4a] .yuki-header-bar (align-items), .yuki-grid, .yuki-card
+       e .yuki-card-img no mobile 768 consolidados em 06-consolidation.css. */
   
     body[data-theme="yuki"] .yuki-card-title {
       font-size: 13px;
