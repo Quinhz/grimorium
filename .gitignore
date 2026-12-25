@@ -1,11 +1,8 @@
-# Sistema
+node_modules/
+build/
+dist/
+coverage/
 .DS_Store
-Thumbs.db
-
-# Editor
-.vscode/
-.idea/
-*.swp
-
-# Logs
 *.log
+.env*
+!.env.example

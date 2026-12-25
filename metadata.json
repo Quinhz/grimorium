@@ -1,0 +1,6 @@
+{
+  "name": "Yuki",
+  "description": "Ficha de personagem minimalista e leitor de referencia para o sistema de RPG Grimorio do Coracao.",
+  "requestFramePermissions": ["camera", "microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

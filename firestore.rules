@@ -1,0 +1,572 @@
+rules_version = '2';
+
+// =============================================================================
+// Yuki — Regras de Segurança (Ponte Online, Níveis Anti-F12, Billing & Calibração)
+//
+// Admin Global configurado: justme.justmine.mejust@gmail.com
+// Princípio: negar tudo por padrão (default-deny).
+// Todas as datas de criação/atualização usam serverTimestamp() (request.time).
+// =============================================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- Fallback global ----------
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Funções base ----------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isGlobalAdmin() {
+      return isVerified()
+        && request.auth.token.email == 'justme.justmine.mejust@gmail.com';
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidCode(code) {
+      return code is string && code.size() >= 4 && code.size() <= 32 && code.matches('^[A-Z0-9\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function userDocPath(uid) {
+      return /databases/$(database)/documents/users/$(uid);
+    }
+
+    function roomPath(roomId) {
+      return /databases/$(database)/documents/rooms/$(roomId);
+    }
+
+    function memberPath(roomId, uid) {
+      return /databases/$(database)/documents/rooms/$(roomId)/members/$(uid);
+    }
+
+    function invitePath(code) {
+      return /databases/$(database)/documents/invites/$(code);
+    }
+
+    function isApprovedUser() {
+      return isGlobalAdmin() || (
+        isVerified()
+        && exists(userDocPath(request.auth.uid))
+        && get(userDocPath(request.auth.uid)).data.status == 'approved'
+      );
+    }
+
+    function hasActivePass(uid) {
+      return isGlobalAdmin() || (
+        exists(userDocPath(uid))
+        && get(userDocPath(uid)).data.status == 'approved'
+        && (
+          ('tier' in get(userDocPath(uid)).data && get(userDocPath(uid)).data.tier in ['premium', 'qa'])
+          && (
+            !('premiumUntil' in get(userDocPath(uid)).data)
+            || get(userDocPath(uid)).data.premiumUntil > request.time
+          )
+        )
+      );
+    }
+
+    function isNotBlocked() {
+      return isGlobalAdmin() || !(
+        isSignedIn()
+        && exists(userDocPath(request.auth.uid))
+        && get(userDocPath(request.auth.uid)).data.status == 'blocked'
+      );
+    }
+
+    function isActiveRoomMember(roomId) {
+      return isVerified()
+        && exists(memberPath(roomId, request.auth.uid))
+        && get(memberPath(roomId, request.auth.uid)).data.status == 'active';
+    }
+
+    function isRoomHost(roomId) {
+      return isVerified()
+        && exists(roomPath(roomId))
+        && get(roomPath(roomId)).data.hostUid == request.auth.uid;
+    }
+
+    function withinUserRoomSlots(maxMembers) {
+      return isGlobalAdmin()
+        || (
+          'maxRoomSlots' in get(userDocPath(request.auth.uid)).data
+          && maxMembers <= get(userDocPath(request.auth.uid)).data.maxRoomSlots
+        )
+        || (
+          !('maxRoomSlots' in get(userDocPath(request.auth.uid)).data)
+          && maxMembers <= 12
+        );
+    }
+
+    // ---------- Validadores de esquema (sincronizados com firebase-blueprint.json) ----------
+    function isValidUserPublic(data, uid) {
+      return data.keys().hasAll(['uid', 'displayName', 'status', 'role', 'quotaDay', 'packetsToday', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'status', 'role', 'tier', 'premiumUntil', 'maxRoomSlots',
+          'invitedByCode', 'quotaDay', 'packetsToday', 'writesToday', 'readsToday',
+          'mediaBytesToday', 'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == uid && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60
+        && data.status in ['pending', 'approved', 'blocked']
+        && data.role in ['user', 'admin']
+        && (!('tier' in data) || data.tier in ['approved', 'premium', 'qa'])
+        && (!('premiumUntil' in data) || data.premiumUntil is timestamp || data.premiumUntil == null)
+        && (!('maxRoomSlots' in data) || (data.maxRoomSlots is number && data.maxRoomSlots >= 2 && data.maxRoomSlots <= 30))
+        && (!('invitedByCode' in data) || (data.invitedByCode is string && data.invitedByCode.size() <= 32 && data.invitedByCode.matches('^[A-Z0-9\\-]*$')))
+        && data.quotaDay is string && data.quotaDay.size() == 10 && data.quotaDay.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.packetsToday is number && data.packetsToday >= 0 && data.packetsToday <= 20000
+        && (!('writesToday' in data) || (data.writesToday is number && data.writesToday >= 0 && data.writesToday <= 100000))
+        && (!('readsToday' in data) || (data.readsToday is number && data.readsToday >= 0 && data.readsToday <= 200000))
+        && (!('mediaBytesToday' in data) || (data.mediaBytesToday is number && data.mediaBytesToday >= 0 && data.mediaBytesToday <= 2000000000))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivate(data, uid) {
+      return data.keys().hasAll(['uid', 'email', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'updatedAt'])
+        && data.uid is string && data.uid == uid && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 1 && data.email.size() <= 160
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInvite(data, code) {
+      return data.keys().hasAll(['code', 'ownerUid', 'label', 'maxUses', 'usedCount', 'active', 'expiresAt', 'createdAt'])
+        && data.keys().hasOnly(['code', 'ownerUid', 'label', 'maxUses', 'usedCount', 'active', 'expiresAt', 'createdAt'])
+        && data.code is string && data.code == code && isValidCode(data.code)
+        && data.ownerUid is string && isValidId(data.ownerUid)
+        && data.label is string && data.label.size() <= 60
+        && data.maxUses is number && data.maxUses >= 1 && data.maxUses <= 50
+        && data.usedCount is number && data.usedCount >= 0 && data.usedCount <= data.maxUses
+        && data.active is bool
+        && data.expiresAt is timestamp
+        && data.createdAt is timestamp;
+    }
+
+    function isValidInviteUse(data, uid) {
+      return data.keys().hasAll(['uid', 'displayName', 'status', 'usedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'status', 'usedAt'])
+        && data.uid is string && data.uid == uid && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() <= 60
+        && data.status in ['active', 'kicked']
+        && data.usedAt is timestamp;
+    }
+
+    function isValidRoom(data, roomId) {
+      return data.keys().hasAll(['id', 'hostUid', 'name', 'active', 'memberCount', 'maxMembers', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'hostUid', 'hostDisplayName', 'name', 'active', 'visibility', 'locked', 'mode',
+          'campaignLabel', 'inviteCode', 'inviteExpiresAt', 'boostUntil',
+          'boostMaxMembers', 'memberCount', 'maxMembers', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == roomId && isValidCode(data.id)
+        && data.hostUid is string && isValidId(data.hostUid)
+        && (!('hostDisplayName' in data) || (data.hostDisplayName is string && data.hostDisplayName.size() <= 60))
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 60
+        && data.active is bool
+        && (!('visibility' in data) || data.visibility in ['public', 'private'])
+        && (!('locked' in data) || data.locked is bool)
+        && (!('mode' in data) || data.mode in ['economy', 'max'])
+        && (!('campaignLabel' in data) || (data.campaignLabel is string && data.campaignLabel.size() <= 60))
+        && (!('inviteCode' in data) || (data.inviteCode is string && data.inviteCode.size() <= 32 && data.inviteCode.matches('^[A-Z0-9\\-]*$')))
+        && (!('inviteExpiresAt' in data) || data.inviteExpiresAt is timestamp)
+        && (!('boostUntil' in data) || data.boostUntil is timestamp || data.boostUntil == null)
+        && (!('boostMaxMembers' in data) || (data.boostMaxMembers is number && data.boostMaxMembers >= 2 && data.boostMaxMembers <= 30))
+        && data.memberCount is number && data.memberCount >= 0 && data.memberCount <= data.maxMembers
+        && data.maxMembers is number && data.maxMembers >= 1 && data.maxMembers <= 30
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMember(data, uid) {
+      return data.keys().hasAll(['uid', 'displayName', 'characterName', 'role', 'status', 'joinedAt'])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'characterName', 'role', 'status',
+          'muted', 'bannedUntil', 'pingMs', 'packetsSession', 'bytesSession', 'joinedAt'
+        ])
+        && data.uid is string && data.uid == uid && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() <= 60
+        && data.characterName is string && data.characterName.size() <= 60
+        && data.role in ['host', 'player']
+        && data.status in ['active', 'kicked']
+        && (!('muted' in data) || data.muted is bool)
+        && (!('bannedUntil' in data) || data.bannedUntil is timestamp || data.bannedUntil == null)
+        && (!('pingMs' in data) || (data.pingMs is number && data.pingMs >= 0 && data.pingMs <= 60000))
+        && (!('packetsSession' in data) || (data.packetsSession is number && data.packetsSession >= 0 && data.packetsSession <= 100000))
+        && (!('bytesSession' in data) || (data.bytesSession is number && data.bytesSession >= 0 && data.bytesSession <= 2000000000))
+        && data.joinedAt is timestamp;
+    }
+
+    function isValidPacket(data, packetId) {
+      return data.keys().hasAll(['id', 'fromUid', 'toUid', 'kind', 'payload', 'createdAt', 'expiresAt'])
+        && data.keys().hasOnly(['id', 'fromUid', 'toUid', 'kind', 'payload', 'createdAt', 'expiresAt'])
+        && data.id is string && data.id == packetId && isValidId(data.id)
+        && data.fromUid is string && data.fromUid == request.auth.uid
+        && data.toUid is string && data.toUid.size() >= 1 && data.toUid.size() <= 128 && data.toUid.matches('^[a-zA-Z0-9_\\-*]+$')
+        && data.kind in ['roll', 'sheet_patch', 'msg_text', 'session_snapshot', 'admin_notice', 'system']
+        && data.payload is string && data.payload.size() <= 8192
+        && data.createdAt is timestamp
+        && data.expiresAt is timestamp;
+    }
+
+    function isValidRoomMediaChunk(data, chunkId) {
+      return data.keys().hasAll(['id', 'transferId', 'index', 'total', 'fromUid', 'toUid', 'data', 'createdAt', 'expiresAt'])
+        && data.keys().hasOnly(['id', 'transferId', 'index', 'total', 'fromUid', 'toUid', 'data', 'createdAt', 'expiresAt'])
+        && data.id is string && data.id == chunkId && isValidId(data.id)
+        && data.transferId is string && data.transferId.size() >= 4 && data.transferId.size() <= 48 && isValidId(data.transferId)
+        && data.index is number && data.index >= 0 && data.index < 64
+        && data.total is number && data.total >= 1 && data.total <= 64
+        && data.index < data.total
+        && data.fromUid is string && data.fromUid == request.auth.uid
+        && data.toUid is string && data.toUid.size() >= 1 && data.toUid.size() <= 128 && data.toUid.matches('^[a-zA-Z0-9_\\-*]+$')
+        && data.data is string && data.data.size() >= 1 && data.data.size() <= 262144
+        && data.createdAt is timestamp
+        && data.expiresAt is timestamp;
+    }
+
+    function isValidSystemConfig(data) {
+      return data.keys().hasAll(['maintenanceWeekday', 'warnThresholdPct', 'audioBlockPct', 'strictBlockPct', 'usdToBrl', 'updatedAt'])
+        && data.keys().hasOnly(['maintenanceWeekday', 'maintenanceNote', 'warnThresholdPct', 'audioBlockPct', 'strictBlockPct', 'usdToBrl', 'updatedAt'])
+        && data.maintenanceWeekday is number && data.maintenanceWeekday >= 0 && data.maintenanceWeekday <= 6
+        && (!('maintenanceNote' in data) || (data.maintenanceNote is string && data.maintenanceNote.size() <= 160))
+        && data.warnThresholdPct is number && data.warnThresholdPct >= 10 && data.warnThresholdPct <= 95
+        && data.audioBlockPct is number && data.audioBlockPct >= data.warnThresholdPct && data.audioBlockPct <= 98
+        && data.strictBlockPct is number && data.strictBlockPct >= data.audioBlockPct && data.strictBlockPct <= 100
+        && data.usdToBrl is number && data.usdToBrl >= 1 && data.usdToBrl <= 30
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCalibrationSummary(data, summaryId) {
+      return data.keys().hasAll(['id', 'durationMin', 'playerCount', 'packetsCount', 'estimatedWrites', 'estimatedReads', 'mediaBytes', 'mediaProfile', 'createdAt'])
+        && data.keys().hasOnly(['id', 'durationMin', 'playerCount', 'packetsCount', 'estimatedWrites', 'estimatedReads', 'mediaBytes', 'mediaProfile', 'createdAt'])
+        && data.id is string && data.id == summaryId && isValidId(data.id)
+        && data.durationMin is number && data.durationMin >= 1 && data.durationMin <= 1440
+        && data.playerCount is number && data.playerCount >= 1 && data.playerCount <= 40
+        && data.packetsCount is number && data.packetsCount >= 0 && data.packetsCount <= 500000
+        && data.estimatedWrites is number && data.estimatedWrites >= 0 && data.estimatedWrites <= 1000000
+        && data.estimatedReads is number && data.estimatedReads >= 0 && data.estimatedReads <= 2000000
+        && data.mediaBytes is number && data.mediaBytes >= 0 && data.mediaBytes <= 5000000000
+        && data.mediaProfile in ['light', 'moderate', 'heavy']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidBillingEntry(data, entryId) {
+      return data.keys().hasAll(['id', 'ownerUid', 'ownerLabel', 'kind', 'freeTierOnly', 'estimatedWrites', 'estimatedReads', 'estimatedCostBrl', 'paidAmountBrl', 'remainingBrl', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerUid', 'ownerLabel', 'roomId', 'kind', 'freeTierOnly', 'estimatedWrites', 'estimatedReads', 'estimatedCostBrl', 'paidAmountBrl', 'remainingBrl', 'note', 'createdAt', 'updatedAt'])
+        && data.id is string && data.id == entryId && isValidId(data.id)
+        && data.ownerUid is string && isValidId(data.ownerUid)
+        && data.ownerLabel is string && data.ownerLabel.size() <= 60
+        && (!('roomId' in data) || (data.roomId is string && data.roomId.size() <= 32))
+        && data.kind in ['session_pass', 'monthly', 'qa_free']
+        && data.freeTierOnly is bool
+        && data.estimatedWrites is number && data.estimatedWrites >= 0 && data.estimatedWrites <= 10000000
+        && data.estimatedReads is number && data.estimatedReads >= 0 && data.estimatedReads <= 20000000
+        && data.estimatedCostBrl is number && data.estimatedCostBrl >= 0 && data.estimatedCostBrl <= 100000
+        && data.paidAmountBrl is number && data.paidAmountBrl >= 0 && data.paidAmountBrl <= 100000
+        && data.remainingBrl is number && data.remainingBrl >= -100000 && data.remainingBrl <= 100000
+        && (!('note' in data) || (data.note is string && data.note.size() <= 160))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // ---------- /users/{uid} ----------
+    match /users/{uid} {
+      allow get: if isValidId(uid) && (isGlobalAdmin() || (isSignedIn() && request.auth.uid == uid));
+      allow list: if isGlobalAdmin();
+
+      allow create: if isVerified() && isValidId(uid) && request.auth.uid == uid
+        && isValidUserPublic(incoming(), uid)
+        && incoming().packetsToday == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && !('premiumUntil' in incoming())
+        && !('maxRoomSlots' in incoming())
+        && (
+          (isGlobalAdmin() && incoming().role == 'admin' && incoming().status == 'approved')
+          || (incoming().role == 'user' && incoming().status == 'pending' && (!('tier' in incoming()) || incoming().tier == 'approved'))
+          || (
+            incoming().role == 'user'
+            && incoming().status == 'approved'
+            && (!('tier' in incoming()) || incoming().tier == 'approved')
+            && 'invitedByCode' in incoming()
+            && isValidCode(incoming().invitedByCode)
+            && exists(invitePath(incoming().invitedByCode))
+            && get(invitePath(incoming().invitedByCode)).data.active == true
+            && get(invitePath(incoming().invitedByCode)).data.expiresAt > request.time
+            && get(invitePath(incoming().invitedByCode)).data.usedCount < get(invitePath(incoming().invitedByCode)).data.maxUses
+            && getAfter(invitePath(incoming().invitedByCode)).data.usedCount == get(invitePath(incoming().invitedByCode)).data.usedCount + 1
+            && existsAfter(/databases/$(database)/documents/invites/$(incoming().invitedByCode)/uses/$(uid))
+          )
+        );
+
+      allow update: if isVerified() && isValidId(uid) && isValidUserPublic(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isGlobalAdmin()
+          || (
+            // Anti-F12: usuário comum NÃO altera role, status, tier, premiumUntil nem maxRoomSlots
+            request.auth.uid == uid
+            && existing().status != 'blocked'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'quotaDay', 'packetsToday', 'writesToday', 'readsToday', 'mediaBytesToday', 'updatedAt'
+            ])
+            && incoming().role == existing().role
+            && incoming().status == existing().status
+            && (
+              (incoming().quotaDay == existing().quotaDay && incoming().packetsToday >= existing().packetsToday)
+              || (incoming().quotaDay > existing().quotaDay && incoming().packetsToday <= 50)
+            )
+          )
+        );
+
+      allow delete: if isValidId(uid) && isGlobalAdmin();
+
+      match /private/{docId} {
+        allow get: if isValidId(uid) && docId == 'info' && (isGlobalAdmin() || (isSignedIn() && request.auth.uid == uid));
+        allow list: if false;
+        allow create, update: if isVerified() && isValidId(uid) && docId == 'info' && request.auth.uid == uid
+          && isValidUserPrivate(incoming(), uid)
+          && incoming().updatedAt == request.time;
+        allow delete: if isValidId(uid) && docId == 'info' && isGlobalAdmin();
+      }
+    }
+
+    // ---------- /invites/{code} ----------
+    match /invites/{code} {
+      allow get: if isValidCode(code) && isVerified() && isNotBlocked();
+      allow list: if isGlobalAdmin() || (isApprovedUser() && resource.data.ownerUid == request.auth.uid);
+
+      allow create: if isVerified() && isValidCode(code) && isApprovedUser()
+        && isValidInvite(incoming(), code)
+        && incoming().ownerUid == request.auth.uid
+        && incoming().usedCount == 0
+        && incoming().active == true
+        && incoming().createdAt == request.time
+        && incoming().expiresAt > request.time;
+
+      allow update: if isVerified() && isValidCode(code) && isValidInvite(incoming(), code)
+        && incoming().code == existing().code
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && (
+          ((isGlobalAdmin() || (isApprovedUser() && existing().ownerUid == request.auth.uid))
+            && incoming().diff(existing()).affectedKeys().hasOnly(['label', 'maxUses', 'active', 'expiresAt']))
+          || (
+            isNotBlocked()
+            && existing().active == true
+            && existing().expiresAt > request.time
+            && existing().usedCount < existing().maxUses
+            && incoming().diff(existing()).affectedKeys().hasOnly(['usedCount'])
+            && incoming().usedCount == existing().usedCount + 1
+            && existsAfter(/databases/$(database)/documents/invites/$(code)/uses/$(request.auth.uid))
+          )
+        );
+
+      allow delete: if isValidCode(code) && (isGlobalAdmin() || (isApprovedUser() && existing().ownerUid == request.auth.uid));
+
+      match /uses/{uid} {
+        allow get: if isValidCode(code) && isValidId(uid) && (
+          isGlobalAdmin()
+          || (isApprovedUser() && get(invitePath(code)).data.ownerUid == request.auth.uid)
+          || (isSignedIn() && request.auth.uid == uid)
+        );
+        allow list: if isGlobalAdmin()
+          || (isApprovedUser() && get(invitePath(code)).data.ownerUid == request.auth.uid)
+          || (isSignedIn() && resource.data.uid == request.auth.uid);
+
+        allow create: if isVerified() && isValidCode(code) && isValidId(uid) && isNotBlocked()
+          && request.auth.uid == uid
+          && isValidInviteUse(incoming(), uid)
+          && incoming().status == 'active'
+          && incoming().usedAt == request.time
+          && getAfter(invitePath(code)).data.usedCount == get(invitePath(code)).data.usedCount + 1;
+
+        allow update: if isVerified() && isValidCode(code) && isValidId(uid)
+          && isValidInviteUse(incoming(), uid)
+          && incoming().uid == existing().uid
+          && incoming().usedAt == existing().usedAt
+          && (isGlobalAdmin() || (isApprovedUser() && get(invitePath(code)).data.ownerUid == request.auth.uid))
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status'])
+          && incoming().status in ['active', 'kicked'];
+
+        allow delete: if isValidCode(code) && isValidId(uid)
+          && (isGlobalAdmin() || (isApprovedUser() && get(invitePath(code)).data.ownerUid == request.auth.uid));
+      }
+    }
+
+    // ---------- /rooms/{roomId} ----------
+    match /rooms/{roomId} {
+      allow get: if isValidCode(roomId) && (isGlobalAdmin() || isApprovedUser());
+      allow list: if isGlobalAdmin()
+        || (isApprovedUser() && resource.data.hostUid == request.auth.uid)
+        || (isApprovedUser() && resource.data.active == true && resource.data.visibility == 'public');
+
+      allow create: if isVerified() && isValidCode(roomId) && isApprovedUser()
+        && isValidRoom(incoming(), roomId)
+        && incoming().hostUid == request.auth.uid
+        && incoming().active == true
+        && incoming().memberCount == 1
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        // Anti-F12: limite de vagas respeita maxRoomSlots da conta (ou padrão 12)
+        && withinUserRoomSlots(incoming().maxMembers)
+        // Anti-F12: modo "max" só pode ser criado por Admin ou usuário com passe ativo
+        && (!('mode' in incoming()) || incoming().mode == 'economy' || hasActivePass(request.auth.uid))
+        && !('boostUntil' in incoming())
+        && !('boostMaxMembers' in incoming());
+
+      allow update: if isVerified() && isValidCode(roomId) && isValidRoom(incoming(), roomId)
+        && incoming().id == existing().id
+        && incoming().hostUid == existing().hostUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isGlobalAdmin()
+          || (
+            isApprovedUser() && existing().hostUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'active', 'visibility', 'locked', 'mode', 'campaignLabel',
+              'inviteCode', 'inviteExpiresAt', 'memberCount', 'maxMembers', 'updatedAt'
+            ])
+            && (incoming().maxMembers == existing().maxMembers || withinUserRoomSlots(incoming().maxMembers))
+            && (!('mode' in incoming()) || incoming().mode == 'economy' || hasActivePass(request.auth.uid))
+          )
+        );
+
+      allow delete: if isValidCode(roomId) && (isGlobalAdmin() || (isApprovedUser() && existing().hostUid == request.auth.uid));
+
+      // ---------- /rooms/{roomId}/members/{uid} ----------
+      match /members/{uid} {
+        allow get: if isValidCode(roomId) && isValidId(uid) && (isGlobalAdmin() || isRoomHost(roomId) || isActiveRoomMember(roomId));
+        allow list: if isGlobalAdmin() || isRoomHost(roomId) || isActiveRoomMember(roomId);
+
+        allow create: if isVerified() && isValidCode(roomId) && isValidId(uid) && isApprovedUser()
+          && request.auth.uid == uid
+          && isValidMember(incoming(), uid)
+          && incoming().status == 'active'
+          && incoming().joinedAt == request.time
+          && exists(roomPath(roomId))
+          && get(roomPath(roomId)).data.active == true
+          && (get(roomPath(roomId)).data.hostUid == uid || !('locked' in get(roomPath(roomId)).data) || get(roomPath(roomId)).data.locked == false)
+          && (incoming().role == 'player' || (incoming().role == 'host' && get(roomPath(roomId)).data.hostUid == uid));
+
+        allow update: if isVerified() && isValidCode(roomId) && isValidId(uid) && isValidMember(incoming(), uid)
+          && incoming().uid == existing().uid
+          && incoming().joinedAt == existing().joinedAt
+          && (
+            isGlobalAdmin()
+            || (isRoomHost(roomId) && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'displayName', 'characterName', 'muted', 'bannedUntil', 'pingMs', 'packetsSession', 'bytesSession'
+            ]))
+            || (
+              isApprovedUser() && request.auth.uid == uid
+              && existing().status == 'active'
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'displayName', 'characterName', 'pingMs', 'packetsSession', 'bytesSession'
+              ])
+            )
+          );
+
+        allow delete: if isValidCode(roomId) && isValidId(uid) && (isGlobalAdmin() || isRoomHost(roomId) || request.auth.uid == uid);
+      }
+
+      // ---------- /rooms/{roomId}/packets/{packetId} ----------
+      match /packets/{packetId} {
+        allow get: if isValidCode(roomId) && isValidId(packetId) && (isGlobalAdmin() || isRoomHost(roomId) || isActiveRoomMember(roomId));
+        allow list: if isGlobalAdmin() || isRoomHost(roomId) || isActiveRoomMember(roomId);
+
+        allow create: if isVerified() && isValidCode(roomId) && isValidId(packetId) && isValidPacket(incoming(), packetId)
+          && incoming().createdAt == request.time
+          && incoming().expiresAt > request.time
+          && incoming().expiresAt <= request.time + duration.value(24, 'h')
+          && (
+            (isGlobalAdmin() && incoming().kind == 'admin_notice')
+            || (isApprovedUser() && isActiveRoomMember(roomId) && incoming().kind != 'admin_notice')
+          );
+
+        allow update: if false;
+
+        allow delete: if isValidCode(roomId) && isValidId(packetId) && (
+          isGlobalAdmin()
+          || isRoomHost(roomId)
+          || (isActiveRoomMember(roomId) && (existing().toUid == request.auth.uid || existing().fromUid == request.auth.uid))
+        );
+      }
+
+      // ---------- /rooms/{roomId}/media/{chunkId} ----------
+      match /media/{chunkId} {
+        allow get: if isValidCode(roomId) && isValidId(chunkId) && (isGlobalAdmin() || isRoomHost(roomId) || isActiveRoomMember(roomId));
+        allow list: if false;
+
+        allow create: if isVerified() && isValidCode(roomId) && isValidId(chunkId) && isValidRoomMediaChunk(incoming(), chunkId)
+          && incoming().createdAt == request.time
+          && incoming().expiresAt > request.time
+          && incoming().expiresAt <= request.time + duration.value(24, 'h')
+          && (isGlobalAdmin() || (isApprovedUser() && isActiveRoomMember(roomId)));
+
+        allow update: if false;
+
+        allow delete: if isValidCode(roomId) && isValidId(chunkId) && (
+          isGlobalAdmin()
+          || isRoomHost(roomId)
+          || (isActiveRoomMember(roomId) && (existing().fromUid == request.auth.uid || existing().toUid == request.auth.uid))
+        );
+      }
+    }
+
+    // ---------- /config/system ----------
+    match /config/{docId} {
+      allow get: if docId == 'system' && isVerified();
+      allow list: if false;
+      allow create, update: if docId == 'system' && isGlobalAdmin()
+        && isValidSystemConfig(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // ---------- /calibration/{summaryId} (estritamente anônimo) ----------
+    match /calibration/{summaryId} {
+      allow get, list: if isGlobalAdmin();
+      allow create: if isApprovedUser() && isValidId(summaryId)
+        && isValidCalibrationSummary(incoming(), summaryId)
+        && incoming().createdAt == request.time;
+      allow update, delete: if isGlobalAdmin();
+    }
+
+    // ---------- /billing/{entryId} (vinculado à conta/sessão) ----------
+    match /billing/{entryId} {
+      allow get: if isValidId(entryId) && (isGlobalAdmin() || (isVerified() && resource.data.ownerUid == request.auth.uid));
+      allow list: if isGlobalAdmin() || (isVerified() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isGlobalAdmin() && isValidId(entryId)
+        && isValidBillingEntry(incoming(), entryId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isGlobalAdmin() && isValidId(entryId)
+        && isValidBillingEntry(incoming(), entryId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isGlobalAdmin();
+    }
+  }
+}

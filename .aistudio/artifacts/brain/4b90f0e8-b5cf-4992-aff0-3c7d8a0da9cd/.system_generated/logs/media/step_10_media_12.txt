@@ -1,0 +1,1341 @@
+import React, { useEffect, useState } from 'react';
+import {
+  ArrowLeft,
+  Check,
+  Copy,
+  Dices,
+  ExternalLink,
+  Info,
+  MessageSquare,
+  Plus,
+  Radio,
+  RefreshCw,
+  Send,
+  Trash2,
+  User,
+  UserPlus,
+} from 'lucide-react';
+import { QrCodeBox } from './QrCodeBox';
+import { CORE_GRIMORIO_PLUGIN_ID, MAX_PERSONA_SPELLS } from '../data/constants';
+import { recalcCharacter } from '../utils/storage';
+import type {
+  Character,
+  ConnectedPlayer,
+  MesaFeedEntry,
+  MesaRole,
+  Spell,
+} from '../types';
+
+export interface PendingInvite {
+  peerId: string;
+  offerCode: string;
+  creating: boolean;
+}
+
+interface MesaViewProps {
+  role: MesaRole;
+  hostName: string;
+  connectedPlayers: ConnectedPlayer[];
+  pendingInvite: PendingInvite | null;
+  clientStatus: 'idle' | 'generating' | 'waiting_host' | 'connected';
+  clientAnswerCode: string;
+  clientCharacterId: string | null;
+  characters: Character[];
+  feed: MesaFeedEntry[];
+  onStartHost: () => void;
+  onStartClient: () => void;
+  onLeaveMesa: () => void;
+  onCreateInvite: () => void;
+  onCancelInvite: () => void;
+  onAcceptAnswer: (peerId: string, answerCode: string) => Promise<void>;
+  onDisconnectPlayer: (peerId: string) => void;
+  onMasterUpdatePlayer: (
+    peerId: string,
+    updatedCharacter: Character,
+    notice?: string,
+    feedText?: string
+  ) => void;
+  onInspectPlayerSheet: (peerId: string) => void;
+  onClientGenerateAnswer: (offerCode: string) => Promise<void>;
+  clientWasConnected?: boolean;
+  hasReconnectCode?: boolean;
+  reconnectCooldownSec?: number;
+  reconnectAttempts?: number;
+  onClientRetryReconnect?: () => void;
+  onSelectClientCharacter: (characterId: string) => void;
+  onOpenClientSheet: (characterId: string) => void;
+  onOpenDice: () => void;
+  msgEnabled?: boolean;
+  mesaMsgAccountsCount?: number;
+  mesaMsgThreadsCount?: number;
+  onOpenMesaMsg?: (characterId?: string) => void;
+  onNotify: (msg: string) => void;
+}
+
+export const MesaView: React.FC<MesaViewProps> = ({
+  role,
+  hostName,
+  connectedPlayers,
+  pendingInvite,
+  clientStatus,
+  clientAnswerCode,
+  clientCharacterId,
+  characters,
+  feed,
+  onStartHost,
+  onStartClient,
+  onLeaveMesa,
+  onCreateInvite,
+  onCancelInvite,
+  onAcceptAnswer,
+  onDisconnectPlayer,
+  onMasterUpdatePlayer,
+  onInspectPlayerSheet,
+  onClientGenerateAnswer,
+  clientWasConnected = false,
+  hasReconnectCode = false,
+  reconnectCooldownSec = 0,
+  reconnectAttempts = 0,
+  onClientRetryReconnect,
+  onSelectClientCharacter,
+  onOpenClientSheet,
+  onOpenDice,
+  msgEnabled,
+  mesaMsgAccountsCount = 0,
+  mesaMsgThreadsCount = 0,
+  onOpenMesaMsg,
+  onNotify,
+}) => {
+  const [answerInput, setAnswerInput] = useState('');
+  const [offerInput, setOfferInput] = useState('');
+  const [acceptingAnswer, setAcceptingAnswer] = useState(false);
+  const [waitingConnect, setWaitingConnect] = useState(false);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [grantModeByPeer, setGrantModeByPeer] = useState<
+    Record<string, 'none' | 'item' | 'spell'>
+  >({});
+  const [itemDraftByPeer, setItemDraftByPeer] = useState<
+    Record<string, { name: string; qty: number }>
+  >({});
+  const [spellDraftByPeer, setSpellDraftByPeer] = useState<
+    Record<
+      string,
+      { personaIdx: number; name: string; type: string; tier: number; effect: string }
+    >
+  >({});
+
+  useEffect(() => {
+    if (!pendingInvite) {
+      setWaitingConnect(false);
+      setAcceptingAnswer(false);
+    }
+  }, [pendingInvite]);
+
+  useEffect(() => {
+    if (!waitingConnect || !pendingInvite) return;
+    const t = window.setTimeout(() => {
+      setWaitingConnect(false);
+      onNotify('Conexão expirou. Gere um novo convite e tente novamente.');
+    }, 15000);
+    return () => window.clearTimeout(t);
+  }, [waitingConnect, pendingInvite, onNotify]);
+
+  const copyCode = async (key: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedId(key);
+      setTimeout(() => setCopiedId((prev) => (prev === key ? null : prev)), 2000);
+    } catch {
+      onNotify('Não foi possível copiar automaticamente. Selecione o texto manualmente.');
+    }
+  };
+
+  /* ---------- ROLE SELECTION (IDLE) ---------- */
+  if (role === 'idle') {
+    return (
+      <div className="mx-auto w-full max-w-4xl space-y-6">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
+            Mesa Local
+          </h1>
+          <p className="mt-1 text-sm text-[var(--text-secondary)]">
+            Sincronização direta ponto a ponto entre aparelhos na mesma rede Wi-Fi, sem servidor externo.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="flex flex-col justify-between rounded-2xl bg-[var(--bg-surface)] p-6">
+            <div>
+              <h2 className="text-base font-semibold text-[var(--text-primary)]">
+                Abrir Mesa (Mestre)
+              </h2>
+              <p className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">
+                Receba as fichas dos jogadores, ajuste PV, Energia, RD e status ao vivo, envie itens ou magias e acompanhe as rolagens de dados.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onStartHost}
+              className="mt-6 w-full rounded-lg bg-[var(--accent)] py-2.5 text-sm font-medium text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] transition-colors"
+            >
+              Criar mesa como Mestre
+            </button>
+          </div>
+
+          <div className="flex flex-col justify-between rounded-2xl bg-[var(--bg-surface)] p-6">
+            <div>
+              <h2 className="text-base font-semibold text-[var(--text-primary)]">
+                Entrar na Mesa (Jogador)
+              </h2>
+              <p className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">
+                Escolha sua ficha local, conecte-se ao aparelho do Mestre usando o código de convite e receba alterações em tempo real.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onStartClient}
+              className="mt-6 w-full rounded-lg bg-[var(--bg-subtle)] py-2.5 text-sm font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle-hover)] transition-colors"
+            >
+              Entrar como Jogador
+            </button>
+          </div>
+        </div>
+
+        <div className="flex items-start gap-2.5 rounded-xl bg-[var(--bg-subtle)]/70 px-4 py-3 text-xs leading-relaxed text-[var(--text-secondary)]">
+          <Info className="mt-0.5 h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+          <p>
+            As conversas, grupos e o Canal criados pela Mesa dependem dela estar aberta e conectada para se manterem sincronizados. Caso queiram continuar conversando mesmo fora da Mesa, o Mestre ou os jogadores também podem fazer conexão direta — via <strong className="font-medium text-[var(--text-primary)]">P2P (QR Code)</strong> quando offline, ou pela <strong className="font-medium text-[var(--text-primary)]">Mesa Online</strong> quando configurada.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  /* ---------- HOST (MESTRE) VIEW ---------- */
+  if (role === 'host') {
+    return (
+      <div className="mx-auto w-full max-w-5xl space-y-6">
+        {/* Header */}
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2">
+              <Radio className="h-4 w-4 text-[var(--ok)]" />
+              <h1 className="text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
+                Mesa Local · Mestre
+              </h1>
+            </div>
+            <p className="font-mono-num mt-1 text-xs text-[var(--text-secondary)]">
+              {connectedPlayers.filter((p) => p.status === 'connected').length}{' '}
+              jogador(es) conectado(s) · conexão direta P2P
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {msgEnabled && onOpenMesaMsg && (
+              <button
+                type="button"
+                onClick={() => onOpenMesaMsg()}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--bg-subtle)] px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle-hover)] transition-colors"
+              >
+                <MessageSquare className="h-4 w-4" />
+                <span>MSG da Mesa</span>
+                {(mesaMsgAccountsCount > 0 || mesaMsgThreadsCount > 0) && (
+                  <span className="font-mono-num text-[11px] text-[var(--text-muted)]">
+                    · {mesaMsgThreadsCount}
+                  </span>
+                )}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onOpenDice}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--bg-subtle)] px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle-hover)] transition-colors"
+            >
+              <Dices className="h-4 w-4" />
+              Rolar Dados
+            </button>
+            {!pendingInvite && (
+              <button
+                type="button"
+                onClick={() => {
+                  setAnswerInput('');
+                  onCreateInvite();
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-4 py-2 text-xs font-medium text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] transition-colors"
+              >
+                <UserPlus className="h-4 w-4" />
+                Convidar jogador
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onLeaveMesa}
+              className="rounded-lg px-3 py-2 text-xs font-medium text-[var(--danger)] hover:bg-[var(--danger-bg)] transition-colors"
+            >
+              Encerrar mesa
+            </button>
+          </div>
+        </div>
+
+        <div className="flex items-start gap-2.5 rounded-xl bg-[var(--bg-subtle)]/70 px-4 py-2.5 text-xs leading-relaxed text-[var(--text-secondary)]">
+          <Info className="mt-0.5 h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+          <p>
+            Conversas, grupos e o Canal criados pela Mesa dependem desta sessão aberta para se manterem sincronizados. Para contato fora da Mesa, faça conexão direta via <strong className="font-medium text-[var(--text-primary)]">P2P (QR Code)</strong> offline ou <strong className="font-medium text-[var(--text-primary)]">Mesa Online</strong> quando configurada.
+          </p>
+        </div>
+
+        {/* Pending Invite Panel */}
+        {pendingInvite && (
+          <div className="rounded-2xl bg-[var(--bg-surface)] p-6 space-y-5">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2 className="text-base font-semibold text-[var(--text-primary)]">
+                  Conectar novo jogador
+                </h2>
+                <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+                  Envie o convite abaixo para o jogador e cole a resposta gerada no aparelho dele.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onCancelInvite}
+                className="rounded-lg bg-[var(--bg-subtle)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle-hover)] transition-colors"
+              >
+                Cancelar
+              </button>
+            </div>
+
+            {pendingInvite.creating ? (
+              <p className="py-6 text-center text-xs text-[var(--text-secondary)]">
+                Gerando código local de conexão...
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 gap-6 md:grid-cols-[auto_1fr]">
+                <div className="flex flex-col items-center gap-2">
+                  <QrCodeBox value={pendingInvite.offerCode} size={156} />
+                  <span className="text-[11px] text-[var(--text-muted)]">
+                    1. Convite do Mestre
+                  </span>
+                </div>
+
+                <div className="space-y-4 min-w-0">
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-xs font-medium text-[var(--text-secondary)]">
+                        Código do convite (envie ao jogador)
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => copyCode('offer', pendingInvite.offerCode)}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--bg-subtle)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle-hover)] transition-colors"
+                      >
+                        {copiedId === 'offer' ? (
+                          <>
+                            <Check className="h-3.5 w-3.5 text-[var(--ok)]" />
+                            Copiado
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="h-3.5 w-3.5" />
+                            Copiar código
+                          </>
+                        )}
+                      </button>
+                    </div>
+                    <textarea
+                      readOnly
+                      rows={2}
+                      value={pendingInvite.offerCode}
+                      onClick={(e) => e.currentTarget.select()}
+                      className="font-mono-num mt-1.5 w-full rounded-lg px-3 py-2 text-[11px] text-[var(--text-secondary)]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-[var(--text-secondary)]">
+                      2. Cole aqui a resposta do jogador
+                    </label>
+                    <div className="mt-1.5 flex flex-col gap-2 sm:flex-row">
+                      <input
+                        type="text"
+                        value={answerInput}
+                        onChange={(e) => setAnswerInput(e.target.value)}
+                        placeholder="YK1:..."
+                        className="font-mono-num flex-1 rounded-lg px-3 py-2 text-xs"
+                      />
+                      <button
+                        type="button"
+                        disabled={
+                          !answerInput.trim() || acceptingAnswer || waitingConnect
+                        }
+                        onClick={async () => {
+                          setAcceptingAnswer(true);
+                          try {
+                            await onAcceptAnswer(pendingInvite.peerId, answerInput);
+                            setAnswerInput('');
+                            setWaitingConnect(true);
+                            onNotify('Resposta aceita. Conectando jogador...');
+                          } catch (err) {
+                            setWaitingConnect(false);
+                            onNotify(
+                              err instanceof Error ? err.message : 'Código inválido.'
+                            );
+                          } finally {
+                            setAcceptingAnswer(false);
+                          }
+                        }}
+                        className="rounded-lg bg-[var(--accent)] px-4 py-2 text-xs font-medium text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] disabled:opacity-40 transition-colors whitespace-nowrap"
+                      >
+                        {acceptingAnswer || waitingConnect
+                          ? 'Conectando...'
+                          : 'Conectar jogador'}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Main Grid: Connected Players + Mesa Feed */}
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_300px] lg:items-start">
+          {/* Players */}
+          <div className="space-y-4">
+            {connectedPlayers.length === 0 ? (
+              <div className="rounded-2xl bg-[var(--bg-surface)] px-6 py-12 text-center">
+                <p className="text-sm font-medium text-[var(--text-primary)]">
+                  Nenhum jogador conectado ainda
+                </p>
+                <p className="mx-auto mt-1 max-w-sm text-xs text-[var(--text-secondary)]">
+                  Clique em &ldquo;Convidar jogador&rdquo; para gerar o código de pareamento local.
+                </p>
+              </div>
+            ) : (
+              connectedPlayers.map((pl) => {
+                const c = pl.character;
+                const mode = grantModeByPeer[pl.peerId] || 'none';
+                const itemDraft = itemDraftByPeer[pl.peerId] || { name: '', qty: 1 };
+                const spellDraft = spellDraftByPeer[pl.peerId] || {
+                  personaIdx: 0,
+                  name: '',
+                  type: '',
+                  tier: 1,
+                  effect: '',
+                };
+
+                const pushChange = (nextChar: Character, notice?: string, feedText?: string) => {
+                  onMasterUpdatePlayer(
+                    pl.peerId,
+                    recalcCharacter(nextChar),
+                    notice,
+                    feedText
+                  );
+                };
+
+                return (
+                  <article
+                    key={pl.peerId}
+                    className="rounded-2xl bg-[var(--bg-surface)] p-5 space-y-5"
+                  >
+                    {/* Player Header */}
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex min-w-0 items-center gap-3">
+                        <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-[var(--bg-subtle)] text-[var(--text-muted)]">
+                          {c.portraitImage ? (
+                            <img
+                              src={c.portraitImage}
+                              alt={c.name || 'Retrato'}
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            <User className="h-5 w-5" />
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <h3 className="truncate text-base font-semibold text-[var(--text-primary)]">
+                              {c.name || 'Sem nome'}
+                            </h3>
+                            <span
+                              className={`text-[11px] font-medium ${
+                                pl.status === 'connected'
+                                  ? 'text-[var(--ok)]'
+                                  : 'text-[var(--danger)]'
+                              }`}
+                            >
+                              · {pl.status === 'connected' ? 'Conectado' : 'Desconectado'}
+                            </span>
+                          </div>
+                          <p className="truncate text-xs text-[var(--text-secondary)]">
+                            {pl.playerName} · {c.class || 'Sem classe'} · Nv. {c.level}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                        {pl.status !== 'connected' && (
+                          <button
+                            type="button"
+                            disabled={Boolean(pendingInvite)}
+                            onClick={() => {
+                              setAnswerInput('');
+                              onCreateInvite();
+                            }}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 py-1.5 text-xs font-medium text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] disabled:opacity-40 transition-colors"
+                            title={
+                              pendingInvite
+                                ? 'Já existe um convite aberto acima'
+                                : 'Gerar novo convite para reconectar este jogador'
+                            }
+                          >
+                            <RefreshCw className="h-3.5 w-3.5" />
+                            <span>{pendingInvite ? 'Convite aberto' : 'Reconectar'}</span>
+                          </button>
+                        )}
+                        {msgEnabled && onOpenMesaMsg && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenMesaMsg(c.id)}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--bg-subtle)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle-hover)] transition-colors"
+                          >
+                            <MessageSquare className="h-3.5 w-3.5" />
+                            <span>Mandar MSG</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => onInspectPlayerSheet(pl.peerId)}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--bg-subtle)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle-hover)] transition-colors"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" />
+                          <span>Ficha completa</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDisconnectPlayer(pl.peerId)}
+                          className="rounded-lg p-1.5 text-[var(--danger)] hover:bg-[var(--danger-bg)] transition-colors"
+                          aria-label={`Desconectar ${pl.playerName}`}
+                          title="Desconectar"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Live PV & Energia Controls */}
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div className="rounded-xl bg-[var(--bg-subtle)] p-3.5">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-medium text-[var(--text-secondary)]">PV</span>
+                          <span className="font-mono-num font-semibold text-[var(--text-primary)]">
+                            {c.pv.current} / {c.pv.max}
+                          </span>
+                        </div>
+                        <div className="mt-2.5 flex items-center gap-1.5">
+                          {[-5, -1].map((delta) => (
+                            <button
+                              key={delta}
+                              type="button"
+                              onClick={() => {
+                                const nextVal = Math.max(0, c.pv.current + delta);
+                                pushChange(
+                                  { ...c, pv: { ...c.pv, current: nextVal } },
+                                  `PV ajustado para ${nextVal}/${c.pv.max}`
+                                );
+                              }}
+                              className="font-mono-num flex-1 rounded-lg bg-[var(--bg-surface)] py-1.5 text-xs font-medium hover:opacity-80 transition-opacity"
+                            >
+                              {delta}
+                            </button>
+                          ))}
+                          <input
+                            type="number"
+                            min={0}
+                            value={c.pv.current}
+                            onChange={(e) => {
+                              const nextVal = Math.max(0, Number(e.target.value) || 0);
+                              pushChange(
+                                { ...c, pv: { ...c.pv, current: nextVal } },
+                                `PV atualizado para ${nextVal}/${c.pv.max}`
+                              );
+                            }}
+                            className="font-mono-num w-16 rounded-lg bg-[var(--bg-surface)] py-1.5 text-center text-xs font-semibold"
+                          />
+                          {[1, 5].map((delta) => (
+                            <button
+                              key={delta}
+                              type="button"
+                              onClick={() => {
+                                const nextVal = Math.max(0, c.pv.current + delta);
+                                pushChange(
+                                  { ...c, pv: { ...c.pv, current: nextVal } },
+                                  `PV ajustado para ${nextVal}/${c.pv.max}`
+                                );
+                              }}
+                              className="font-mono-num flex-1 rounded-lg bg-[var(--bg-surface)] py-1.5 text-xs font-medium hover:opacity-80 transition-opacity"
+                            >
+                              +{delta}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="rounded-xl bg-[var(--bg-subtle)] p-3.5">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-medium text-[var(--text-secondary)]">
+                            Energia
+                          </span>
+                          <span className="font-mono-num font-semibold text-[var(--text-primary)]">
+                            {c.energia.current} / {c.energia.max}
+                          </span>
+                        </div>
+                        <div className="mt-2.5 flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const nextVal = c.energia.current - 1;
+                              pushChange(
+                                { ...c, energia: { ...c.energia, current: nextVal } },
+                                `Energia ajustada para ${nextVal}/${c.energia.max}`
+                              );
+                            }}
+                            className="font-mono-num flex-1 rounded-lg bg-[var(--bg-surface)] py-1.5 text-xs font-medium hover:opacity-80 transition-opacity"
+                          >
+                            -1
+                          </button>
+                          <input
+                            type="number"
+                            value={c.energia.current}
+                            onChange={(e) => {
+                              const raw = Number(e.target.value);
+                              const nextVal = Number.isNaN(raw) ? 0 : raw;
+                              pushChange(
+                                { ...c, energia: { ...c.energia, current: nextVal } },
+                                `Energia atualizada para ${nextVal}/${c.energia.max}`
+                              );
+                            }}
+                            className="font-mono-num w-20 rounded-lg bg-[var(--bg-surface)] py-1.5 text-center text-xs font-semibold"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const nextVal = c.energia.current + 1;
+                              pushChange(
+                                { ...c, energia: { ...c.energia, current: nextVal } },
+                                `Energia ajustada para ${nextVal}/${c.energia.max}`
+                              );
+                            }}
+                            className="font-mono-num flex-1 rounded-lg bg-[var(--bg-surface)] py-1.5 text-xs font-medium hover:opacity-80 transition-opacity"
+                          >
+                            +1
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    {c.systemId && c.systemId !== CORE_GRIMORIO_PLUGIN_ID && c.customData && (
+                      <div className="rounded-xl bg-[var(--bg-subtle)] px-3.5 py-2.5 text-xs text-[var(--text-secondary)]">
+                        Ficha personalizada: abra &ldquo;Ficha completa&rdquo; para ajustar os recursos deste sistema.
+                      </div>
+                    )}
+
+                    {/* Quick Status & Resources */}
+                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                      <div>
+                        <label className="block text-[11px] text-[var(--text-secondary)]">
+                          RD
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          value={c.rd}
+                          onChange={(e) =>
+                            pushChange({
+                              ...c,
+                              rd: Math.max(0, Number(e.target.value) || 0),
+                            })
+                          }
+                          className="font-mono-num mt-1 w-full rounded-lg px-2.5 py-1.5 text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-[var(--text-secondary)]">
+                          Pts. Aspecto
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          value={c.ptsAspec}
+                          onChange={(e) =>
+                            pushChange({
+                              ...c,
+                              ptsAspec: Math.max(0, Number(e.target.value) || 0),
+                            })
+                          }
+                          className="font-mono-num mt-1 w-full rounded-lg px-2.5 py-1.5 text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-[var(--text-secondary)]">
+                          PR
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          step="0.25"
+                          value={c.extra.pr || 0}
+                          onChange={(e) =>
+                            pushChange({
+                              ...c,
+                              extra: {
+                                ...c.extra,
+                                pr: Math.max(0, Number(e.target.value) || 0),
+                              },
+                            })
+                          }
+                          className="font-mono-num mt-1 w-full rounded-lg px-2.5 py-1.5 text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-[var(--text-secondary)]">
+                          Status / Bloqueios
+                        </label>
+                        <input
+                          type="text"
+                          value={c.extra.statusBlocks}
+                          placeholder="Nenhum"
+                          onChange={(e) =>
+                            pushChange({
+                              ...c,
+                              extra: { ...c.extra, statusBlocks: e.target.value },
+                            })
+                          }
+                          className="mt-1 w-full rounded-lg px-2.5 py-1.5 text-xs"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Grant Actions: Item or Spell */}
+                    <div className="border-t border-[var(--divider)] pt-3">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setGrantModeByPeer((prev) => ({
+                              ...prev,
+                              [pl.peerId]: mode === 'item' ? 'none' : 'item',
+                            }))
+                          }
+                          className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+                            mode === 'item'
+                              ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
+                              : 'bg-[var(--bg-subtle)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle-hover)]'
+                          }`}
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          Dar item
+                        </button>
+                        <button
+                          type="button"
+                          disabled={c.personas.length === 0}
+                          onClick={() =>
+                            setGrantModeByPeer((prev) => ({
+                              ...prev,
+                              [pl.peerId]: mode === 'spell' ? 'none' : 'spell',
+                            }))
+                          }
+                          className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors disabled:opacity-40 ${
+                            mode === 'spell'
+                              ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
+                              : 'bg-[var(--bg-subtle)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle-hover)]'
+                          }`}
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          Dar magia
+                        </button>
+                        {c.personas.length === 0 && (
+                          <span className="text-[11px] text-[var(--text-muted)]">
+                            Sem persona para receber magia
+                          </span>
+                        )}
+                      </div>
+
+                      {mode === 'item' && (
+                        <div className="mt-3 flex flex-col gap-2 rounded-xl bg-[var(--bg-subtle)] p-3 sm:flex-row sm:items-end">
+                          <div className="flex-1">
+                            <label className="block text-[11px] text-[var(--text-secondary)]">
+                              Item
+                            </label>
+                            <input
+                              type="text"
+                              value={itemDraft.name}
+                              onChange={(e) =>
+                                setItemDraftByPeer((prev) => ({
+                                  ...prev,
+                                  [pl.peerId]: { ...itemDraft, name: e.target.value },
+                                }))
+                              }
+                              placeholder="Ex.: Poção de Cura, Chave..."
+                              className="mt-1 w-full rounded-lg bg-[var(--bg-surface)] px-3 py-1.5 text-xs"
+                            />
+                          </div>
+                          <div className="w-24">
+                            <label className="block text-[11px] text-[var(--text-secondary)]">
+                              Qtd.
+                            </label>
+                            <input
+                              type="number"
+                              min={1}
+                              value={itemDraft.qty}
+                              onChange={(e) =>
+                                setItemDraftByPeer((prev) => ({
+                                  ...prev,
+                                  [pl.peerId]: {
+                                    ...itemDraft,
+                                    qty: Math.max(1, Number(e.target.value) || 1),
+                                  },
+                                }))
+                              }
+                              className="font-mono-num mt-1 w-full rounded-lg bg-[var(--bg-surface)] px-3 py-1.5 text-xs"
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            disabled={!itemDraft.name.trim()}
+                            onClick={() => {
+                              const name = itemDraft.name.trim();
+                              const qty = Math.max(1, itemDraft.qty);
+                              pushChange(
+                                {
+                                  ...c,
+                                  equipment: {
+                                    ...c.equipment,
+                                    items: [...c.equipment.items, { name, qty }],
+                                  },
+                                },
+                                `Mestre enviou ${qty}x ${name}`,
+                                `${hostName} enviou ${qty}x ${name} para ${c.name || pl.playerName}`
+                              );
+                              setItemDraftByPeer((prev) => ({
+                                ...prev,
+                                [pl.peerId]: { name: '', qty: 1 },
+                              }));
+                              setGrantModeByPeer((prev) => ({
+                                ...prev,
+                                [pl.peerId]: 'none',
+                              }));
+                            }}
+                            className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[var(--accent)] px-3.5 py-1.5 text-xs font-medium text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] disabled:opacity-40 transition-colors"
+                          >
+                            <Send className="h-3.5 w-3.5" />
+                            Enviar
+                          </button>
+                        </div>
+                      )}
+
+                      {mode === 'spell' && c.personas.length > 0 && (
+                        <div className="mt-3 space-y-2.5 rounded-xl bg-[var(--bg-subtle)] p-3">
+                          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                            <div>
+                              <label className="block text-[11px] text-[var(--text-secondary)]">
+                                Persona
+                              </label>
+                              <select
+                                value={spellDraft.personaIdx}
+                                onChange={(e) =>
+                                  setSpellDraftByPeer((prev) => ({
+                                    ...prev,
+                                    [pl.peerId]: {
+                                      ...spellDraft,
+                                      personaIdx: Number(e.target.value) || 0,
+                                    },
+                                  }))
+                                }
+                                className="mt-1 w-full rounded-lg bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs"
+                              >
+                                {c.personas.map((p, idx) => (
+                                  <option key={p.id} value={idx}>
+                                    {p.name || `Persona ${idx + 1}`} ({p.spells.length}/{MAX_PERSONA_SPELLS})
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                            <div>
+                              <label className="block text-[11px] text-[var(--text-secondary)]">
+                                Nome da Magia
+                              </label>
+                              <input
+                                type="text"
+                                value={spellDraft.name}
+                                onChange={(e) =>
+                                  setSpellDraftByPeer((prev) => ({
+                                    ...prev,
+                                    [pl.peerId]: { ...spellDraft, name: e.target.value },
+                                  }))
+                                }
+                                placeholder="Ex.: Agilao"
+                                className="mt-1 w-full rounded-lg bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs"
+                              />
+                            </div>
+                            <div className="grid grid-cols-2 gap-2">
+                              <div>
+                                <label className="block text-[11px] text-[var(--text-secondary)]">
+                                  Tipo
+                                </label>
+                                <input
+                                  type="text"
+                                  value={spellDraft.type}
+                                  onChange={(e) =>
+                                    setSpellDraftByPeer((prev) => ({
+                                      ...prev,
+                                      [pl.peerId]: { ...spellDraft, type: e.target.value },
+                                    }))
+                                  }
+                                  placeholder="Fogo"
+                                  className="mt-1 w-full rounded-lg bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[11px] text-[var(--text-secondary)]">
+                                  Tier
+                                </label>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  step="0.25"
+                                  value={spellDraft.tier}
+                                  onChange={(e) =>
+                                    setSpellDraftByPeer((prev) => ({
+                                      ...prev,
+                                      [pl.peerId]: {
+                                        ...spellDraft,
+                                        tier: Math.max(0, Number(e.target.value) || 0),
+                                      },
+                                    }))
+                                  }
+                                  className="font-mono-num mt-1 w-full rounded-lg bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs"
+                                />
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+                            <div className="flex-1">
+                              <label className="block text-[11px] text-[var(--text-secondary)]">
+                                Efeito
+                              </label>
+                              <input
+                                type="text"
+                                value={spellDraft.effect}
+                                onChange={(e) =>
+                                  setSpellDraftByPeer((prev) => ({
+                                    ...prev,
+                                    [pl.peerId]: { ...spellDraft, effect: e.target.value },
+                                  }))
+                                }
+                                placeholder="Descrição rápida do efeito..."
+                                className="mt-1 w-full rounded-lg bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs"
+                              />
+                            </div>
+                            <button
+                              type="button"
+                              disabled={!spellDraft.name.trim()}
+                              onClick={() => {
+                                const targetPersona = c.personas[spellDraft.personaIdx];
+                                if (!targetPersona) return;
+                                if (targetPersona.spells.length >= MAX_PERSONA_SPELLS) {
+                                  onNotify(
+                                    `Esta persona já atingiu o limite de ${MAX_PERSONA_SPELLS} magias.`
+                                  );
+                                  return;
+                                }
+                                const newSpell: Spell = {
+                                  name: spellDraft.name.trim(),
+                                  type: spellDraft.type.trim(),
+                                  category: '',
+                                  tier: spellDraft.tier,
+                                  range: '',
+                                  target: '',
+                                  uses: '',
+                                  repress: '',
+                                  effect: spellDraft.effect.trim(),
+                                };
+                                const nextPersonas = c.personas.map((p, idx) =>
+                                  idx === spellDraft.personaIdx
+                                    ? { ...p, spells: [...p.spells, newSpell] }
+                                    : p
+                                );
+                                pushChange(
+                                  { ...c, personas: nextPersonas },
+                                  `Mestre enviou magia: ${newSpell.name}`,
+                                  `${hostName} concedeu a magia ${newSpell.name} para ${c.name || pl.playerName}`
+                                );
+                                setSpellDraftByPeer((prev) => ({
+                                  ...prev,
+                                  [pl.peerId]: {
+                                    personaIdx: 0,
+                                    name: '',
+                                    type: '',
+                                    tier: 1,
+                                    effect: '',
+                                  },
+                                }));
+                                setGrantModeByPeer((prev) => ({
+                                  ...prev,
+                                  [pl.peerId]: 'none',
+                                }));
+                              }}
+                              className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[var(--accent)] px-3.5 py-1.5 text-xs font-medium text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] disabled:opacity-40 transition-colors"
+                            >
+                              <Send className="h-3.5 w-3.5" />
+                              Enviar magia
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </article>
+                );
+              })
+            )}
+          </div>
+
+          {/* Mesa Feed */}
+          <MesaFeedPanel feed={feed} />
+        </div>
+      </div>
+    );
+  }
+
+  /* ---------- CLIENT (JOGADOR) VIEW ---------- */
+  const selectedChar = characters.find((c) => c.id === clientCharacterId) ?? null;
+
+  return (
+    <div className="mx-auto w-full max-w-4xl space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <div className="flex items-center gap-2">
+            <Radio
+              className={`h-4 w-4 ${
+                clientStatus === 'connected'
+                  ? 'text-[var(--ok)]'
+                  : 'text-[var(--text-muted)]'
+              }`}
+            />
+            <h1 className="text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
+              Mesa Local · Jogador
+            </h1>
+          </div>
+          <p className="mt-1 text-xs text-[var(--text-secondary)]">
+            {clientStatus === 'connected'
+              ? `Conectado à mesa de ${hostName}. Alterações feitas pelo Mestre atualizam sua ficha automaticamente.`
+              : 'Conecte-se usando o código de convite gerado pelo Mestre.'}
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          {clientStatus === 'connected' && (
+            <button
+              type="button"
+              onClick={onOpenDice}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--bg-subtle)] px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle-hover)] transition-colors"
+            >
+              <Dices className="h-4 w-4" />
+              Rolar Dados
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onLeaveMesa}
+            className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium text-[var(--danger)] hover:bg-[var(--danger-bg)] transition-colors"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Sair da mesa
+          </button>
+        </div>
+      </div>
+
+      {/* Character Selection */}
+      <div className="rounded-2xl bg-[var(--bg-surface)] p-5">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div className="flex-1">
+            <label className="block text-xs font-medium text-[var(--text-secondary)]">
+              Ficha compartilhada com o Mestre
+            </label>
+            <select
+              value={clientCharacterId || ''}
+              onChange={(e) => onSelectClientCharacter(e.target.value)}
+              className="mt-1.5 w-full rounded-lg px-3 py-2 text-sm"
+            >
+              {characters.length === 0 ? (
+                <option value="">Nenhuma ficha criada</option>
+              ) : (
+                characters.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name || 'Sem nome'} ({c.class || 'Sem classe'} · Nv. {c.level})
+                  </option>
+                ))
+              )}
+            </select>
+          </div>
+          {selectedChar && (
+            <button
+              type="button"
+              onClick={() => onOpenClientSheet(selectedChar.id)}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--bg-subtle)] px-4 py-2 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle-hover)] transition-colors whitespace-nowrap"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+              Abrir minha ficha
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Handshake / Connection */}
+      {clientStatus !== 'connected' ? (
+        <div className="rounded-2xl bg-[var(--bg-surface)] p-6 space-y-5">
+          {clientWasConnected && (
+            <div className="rounded-xl bg-[var(--bg-subtle)] p-4 space-y-3">
+              <div className="space-y-1">
+                <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+                  Você foi desconectado da Mesa de {hostName}
+                </h2>
+                <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+                  As conversas, grupos e o Canal da Mesa dependem dela estar aberta e conectada para se manterem sincronizados. Para conversar fora da Mesa, use uma conexão direta (P2P por QR Code quando offline ou Online).
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {hasReconnectCode && onClientRetryReconnect && (
+                  <button
+                    type="button"
+                    disabled={
+                      reconnectCooldownSec > 0 ||
+                      clientStatus === 'generating' ||
+                      clientStatus === 'waiting_host'
+                    }
+                    onClick={onClientRetryReconnect}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3.5 py-2 text-xs font-medium text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] disabled:opacity-50 transition-colors"
+                  >
+                    <RefreshCw
+                      className={`h-3.5 w-3.5 ${
+                        clientStatus === 'generating' ? 'animate-spin' : ''
+                      }`}
+                    />
+                    <span>
+                      {clientStatus === 'generating'
+                        ? 'Gerando tentativa...'
+                        : clientStatus === 'waiting_host'
+                        ? 'Aguardando Mestre...'
+                        : reconnectCooldownSec > 0
+                        ? `Tentar reconectar (${reconnectCooldownSec}s)`
+                        : 'Tentar reconectar'}
+                    </span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOfferInput('');
+                    document
+                      .getElementById('mesa-offer-input')
+                      ?.focus();
+                  }}
+                  className="rounded-lg bg-[var(--bg-surface)] px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] hover:opacity-80 transition-opacity"
+                >
+                  Usar novo código
+                </button>
+              </div>
+              {reconnectAttempts >= 2 && (
+                <p className="text-[11px] leading-relaxed text-[var(--warn)]">
+                  Muitas tentativas seguidas ({reconnectAttempts}). Convites antigos podem ter expirado — se não reconectar, aguarde alguns segundos ou peça um novo código ao Mestre.
+                </p>
+              )}
+              {reconnectAttempts === 1 && reconnectCooldownSec > 0 && (
+                <p className="text-[11px] text-[var(--text-muted)]">
+                  Aguarde {reconnectCooldownSec}s antes de tentar novamente para evitar tentativas repetidas.
+                </p>
+              )}
+            </div>
+          )}
+
+          <div>
+            <h2 className="text-base font-semibold text-[var(--text-primary)]">
+              {clientWasConnected ? 'Entrar com novo convite' : 'Parear com o Mestre'}
+            </h2>
+            <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+              Cole o código de convite do Mestre para gerar sua resposta de conexão.
+            </p>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-[var(--text-secondary)]">
+              1. Código de convite do Mestre
+            </label>
+            <div className="mt-1.5 flex flex-col gap-2 sm:flex-row">
+              <input
+                id="mesa-offer-input"
+                type="text"
+                value={offerInput}
+                onChange={(e) => setOfferInput(e.target.value)}
+                placeholder="YK1:..."
+                className="font-mono-num flex-1 rounded-lg px-3 py-2 text-xs"
+              />
+              <button
+                type="button"
+                disabled={!offerInput.trim() || clientStatus === 'generating'}
+                onClick={async () => {
+                  try {
+                    await onClientGenerateAnswer(offerInput);
+                  } catch (err) {
+                    onNotify(err instanceof Error ? err.message : 'Código inválido.');
+                  }
+                }}
+                className="rounded-lg bg-[var(--accent)] px-4 py-2 text-xs font-medium text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] disabled:opacity-40 transition-colors whitespace-nowrap"
+              >
+                {clientStatus === 'generating' ? 'Gerando...' : 'Gerar resposta'}
+              </button>
+            </div>
+          </div>
+
+          {clientAnswerCode && (
+            <div className="grid grid-cols-1 gap-6 border-t border-[var(--divider)] pt-5 md:grid-cols-[auto_1fr]">
+              <div className="flex flex-col items-center gap-2">
+                <QrCodeBox value={clientAnswerCode} size={156} />
+                <span className="text-[11px] text-[var(--text-muted)]">
+                  2. Resposta do Jogador
+                </span>
+              </div>
+
+              <div className="space-y-2 min-w-0">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-xs font-medium text-[var(--text-secondary)]">
+                    Envie este código de resposta de volta ao Mestre
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => copyCode('answer', clientAnswerCode)}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--bg-subtle)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle-hover)] transition-colors"
+                  >
+                    {copiedId === 'answer' ? (
+                      <>
+                        <Check className="h-3.5 w-3.5 text-[var(--ok)]" />
+                        Copiado
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3.5 w-3.5" />
+                        Copiar resposta
+                      </>
+                    )}
+                  </button>
+                </div>
+                <textarea
+                  readOnly
+                  rows={3}
+                  value={clientAnswerCode}
+                  onClick={(e) => e.currentTarget.select()}
+                  className="font-mono-num w-full rounded-lg px-3 py-2 text-[11px] text-[var(--text-secondary)]"
+                />
+                <p className="text-xs text-[var(--text-muted)]">
+                  Aguardando o Mestre confirmar o código...
+                </p>
+              </div>
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_300px] lg:items-start">
+          {selectedChar && (
+            <div className="rounded-2xl bg-[var(--bg-surface)] p-5 space-y-4">
+              <div className="flex items-center justify-between">
+                <h2 className="text-base font-semibold text-[var(--text-primary)]">
+                  Resumo ao vivo
+                </h2>
+                <span className="font-mono-num text-xs text-[var(--ok)]">
+                  Sincronizado
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <div className="rounded-xl bg-[var(--bg-subtle)] p-3">
+                  <div className="text-[11px] text-[var(--text-secondary)]">PV</div>
+                  <div className="font-mono-num mt-1 text-base font-semibold">
+                    {selectedChar.pv.current}/{selectedChar.pv.max}
+                  </div>
+                </div>
+                <div className="rounded-xl bg-[var(--bg-subtle)] p-3">
+                  <div className="text-[11px] text-[var(--text-secondary)]">Energia</div>
+                  <div className="font-mono-num mt-1 text-base font-semibold">
+                    {selectedChar.energia.current}/{selectedChar.energia.max}
+                  </div>
+                </div>
+                <div className="rounded-xl bg-[var(--bg-subtle)] p-3">
+                  <div className="text-[11px] text-[var(--text-secondary)]">RD / PR</div>
+                  <div className="font-mono-num mt-1 text-base font-semibold">
+                    {selectedChar.rd} / {selectedChar.extra.pr || 0}
+                  </div>
+                </div>
+                <div className="rounded-xl bg-[var(--bg-subtle)] p-3">
+                  <div className="text-[11px] text-[var(--text-secondary)]">Itens</div>
+                  <div className="font-mono-num mt-1 text-base font-semibold">
+                    {selectedChar.equipment.items.length}
+                  </div>
+                </div>
+              </div>
+              {selectedChar.extra.statusBlocks && (
+                <p className="text-xs text-[var(--warn)]">
+                  Status: {selectedChar.extra.statusBlocks}
+                </p>
+              )}
+            </div>
+          )}
+
+          <MesaFeedPanel feed={feed} />
+        </div>
+      )}
+
+      {clientStatus === 'connected' && (
+        <div className="flex items-start gap-2.5 rounded-xl bg-[var(--bg-subtle)]/70 px-4 py-2.5 text-xs leading-relaxed text-[var(--text-secondary)]">
+          <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+          <p>
+            Chats, grupos e o Canal criados pela Mesa dependem desta conexão ativa com o Mestre. Para conversar diretamente mesmo se a Mesa fechar, use uma conexão direta via P2P (QR Code) ou Online quando disponível.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+};
+
+const MesaFeedPanel: React.FC<{ feed: MesaFeedEntry[] }> = ({ feed }) => (
+  <aside className="rounded-2xl bg-[var(--bg-surface)] p-5">
+    <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+      Registro da Mesa
+    </h2>
+    {feed.length === 0 ? (
+      <p className="mt-3 text-xs text-[var(--text-muted)]">
+        Nenhuma rolagem ou ação registrada ainda.
+      </p>
+    ) : (
+      <div className="mt-3 max-h-80 overflow-y-auto divide-y divide-[var(--divider)]">
+        {feed.map((item) => (
+          <div key={item.id} className="py-2.5 text-xs">
+            <div className="flex items-center justify-between gap-2 text-[var(--text-muted)]">
+              <span className="font-medium text-[var(--text-primary)]">
+                {item.author}
+              </span>
+              <span className="font-mono-num text-[10px]">
+                {new Date(item.timestamp).toLocaleTimeString('pt-BR', {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })}
+              </span>
+            </div>
+            <p className="font-mono-num mt-0.5 text-[var(--text-secondary)]">
+              {item.text}
+            </p>
+          </div>
+        ))}
+      </div>
+    )}
+  </aside>
+);

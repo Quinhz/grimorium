@@ -1,0 +1,660 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  Columns2,
+  Dices,
+  Download,
+  FileText,
+  ImagePlus,
+  MoreHorizontal,
+  Plus,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { buildInitialCustomData, evaluateSystemFormula } from '../data/plugins';
+import { uid } from '../utils/storage';
+import type {
+  Character,
+  CustomCharacterData,
+  CustomListEntry,
+  GenericSheetTabId,
+  PluginDefinition,
+} from '../types';
+
+interface GenericSheetProps {
+  character: Character;
+  plugin: PluginDefinition;
+  onChangeCharacter: (updated: Character) => void;
+  onBack: () => void;
+  onOpenDice: () => void;
+  onExportJSON: () => void;
+  onOpenPrintPreview: () => void;
+  onDeleteCharacter: () => void;
+  onSelectPortrait: (file: File) => void;
+  canSplit: boolean;
+  isSplit: boolean;
+  onToggleSplit: () => void;
+}
+
+const GENERIC_TABS: ReadonlyArray<{ id: GenericSheetTabId; label: string }> = [
+  { id: 'identidade', label: 'Identidade' },
+  { id: 'atributos', label: 'Atributos & Recursos' },
+  { id: 'pericias', label: 'Perícias' },
+  { id: 'listas', label: 'Listas & Poderes' },
+  { id: 'notas', label: 'Notas' },
+];
+
+export const GenericSheet: React.FC<GenericSheetProps> = ({
+  character: c,
+  plugin,
+  onChangeCharacter,
+  onBack,
+  onOpenDice,
+  onExportJSON,
+  onOpenPrintPreview,
+  onDeleteCharacter,
+  onSelectPortrait,
+  canSplit,
+  isSplit,
+  onToggleSplit,
+}) => {
+  const [tab, setTab] = useState<GenericSheetTabId>('identidade');
+  const [menuOpen, setMenuOpen] = useState(false);
+  const portraitInputRef = useRef<HTMLInputElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, [menuOpen]);
+
+  const schema = plugin.systemSchema || {
+    metaLabel: 'Classe / Arquétipo',
+    levelLabel: 'Nível',
+    attributes: [],
+    resources: [],
+    skills: [],
+    fields: [],
+    lists: [],
+    diceShortcuts: [],
+  };
+
+  const cd: CustomCharacterData = c.customData || buildInitialCustomData(schema, c.level);
+
+  const commitCustom = (patch: Partial<CustomCharacterData>, rootPatch?: Partial<Character>) => {
+    const nextCd: CustomCharacterData = { ...cd, ...patch };
+    onChangeCharacter({
+      ...c,
+      ...(rootPatch || {}),
+      class: nextCd.archetype,
+      customData: nextCd,
+      updatedAt: Date.now(),
+    });
+  };
+
+  const metaParts = [
+    plugin.name,
+    cd.archetype || null,
+    `${schema.levelLabel} ${c.level}`,
+  ].filter(Boolean);
+
+  return (
+    <div className="mx-auto w-full max-w-4xl pb-12">
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <button
+            type="button"
+            onClick={onBack}
+            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[var(--bg-subtle)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle-hover)] transition-colors"
+            aria-label="Voltar para lista"
+          >
+            <ArrowLeft className="h-4 w-4" />
+          </button>
+
+          {c.portraitImage && (
+            <img
+              src={c.portraitImage}
+              alt={c.name || 'Retrato'}
+              className="h-11 w-11 shrink-0 rounded-xl object-cover"
+            />
+          )}
+
+          <div className="min-w-0">
+            <h1 className="truncate text-xl font-semibold tracking-tight text-[var(--text-primary)]">
+              {c.name || 'Sem nome'}
+            </h1>
+            <p className="font-mono-num truncate text-xs text-[var(--text-secondary)]">
+              {metaParts.join(' · ')}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={onOpenDice}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--bg-subtle)] px-3 py-2 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle-hover)] transition-colors whitespace-nowrap"
+          >
+            <Dices className="h-4 w-4" />
+            <span className="hidden sm:inline">Dados</span>
+          </button>
+
+          {(canSplit || isSplit) && (
+            <button
+              type="button"
+              onClick={onToggleSplit}
+              className={`hidden md:inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap ${
+                isSplit
+                  ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
+                  : 'bg-[var(--bg-subtle)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle-hover)]'
+              }`}
+            >
+              <Columns2 className="h-4 w-4" />
+              <span>{isSplit ? 'Fechar divisão' : 'Dividir'}</span>
+            </button>
+          )}
+
+          <div className="relative" ref={menuRef}>
+            <button
+              type="button"
+              onClick={() => setMenuOpen((prev) => !prev)}
+              className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-[var(--bg-subtle)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle-hover)] transition-colors"
+              aria-label="Mais ações"
+            >
+              <MoreHorizontal className="h-4 w-4" />
+            </button>
+
+            {menuOpen && (
+              <div className="absolute right-0 top-11 z-30 w-48 rounded-xl bg-[var(--bg-surface)] p-1.5 shadow-xl">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onExportJSON();
+                  }}
+                  className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors"
+                >
+                  <Download className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+                  Exportar JSON
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onOpenPrintPreview();
+                  }}
+                  className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors"
+                >
+                  <FileText className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+                  Exportar PDF
+                </button>
+                <div className="my-1 h-px bg-[var(--divider)]" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onDeleteCharacter();
+                  }}
+                  className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium text-[var(--danger)] hover:bg-[var(--danger-bg)] transition-colors"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Excluir personagem
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Tabs */}
+      <nav
+        aria-label="Seções da ficha"
+        className="mt-5 flex items-center gap-1 overflow-x-auto no-scrollbar rounded-xl bg-[var(--bg-subtle)] p-1"
+      >
+        {GENERIC_TABS.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => setTab(t.id)}
+            className={`rounded-lg px-3.5 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+              tab === t.id
+                ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-sm'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </nav>
+
+      {/* Surface */}
+      <div className="mt-4 rounded-2xl bg-[var(--bg-surface)] p-5 sm:p-7">
+        {tab === 'identidade' && (
+          <div className="space-y-6">
+            <div className="flex flex-col gap-6 sm:flex-row sm:items-start">
+              <div className="shrink-0">
+                <span className="block text-xs font-medium text-[var(--text-secondary)]">
+                  Retrato
+                </span>
+                <div className="relative mt-1.5 h-32 w-32 overflow-hidden rounded-2xl bg-[var(--bg-subtle)]">
+                  <button
+                    type="button"
+                    onClick={() => portraitInputRef.current?.click()}
+                    className="flex h-full w-full flex-col items-center justify-center gap-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-subtle-hover)] hover:text-[var(--text-primary)] transition-colors"
+                  >
+                    {c.portraitImage ? (
+                      <img
+                        src={c.portraitImage}
+                        alt="Retrato"
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <>
+                        <ImagePlus className="h-5 w-5" />
+                        <span className="text-[11px] font-medium">Adicionar</span>
+                      </>
+                    )}
+                  </button>
+                  {c.portraitImage && (
+                    <button
+                      type="button"
+                      onClick={() => onChangeCharacter({ ...c, portraitImage: '' })}
+                      className="absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-md bg-black/65 text-white hover:bg-black/85"
+                      aria-label="Remover retrato"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+                <input
+                  ref={portraitInputRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    if (file) onSelectPortrait(file);
+                  }}
+                />
+              </div>
+
+              <div className="grid flex-1 grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-medium text-[var(--text-secondary)]">
+                    Nome do Personagem
+                  </label>
+                  <input
+                    type="text"
+                    value={c.name}
+                    onChange={(e) => onChangeCharacter({ ...c, name: e.target.value })}
+                    className="mt-1.5 w-full rounded-lg px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[var(--text-secondary)]">
+                    {schema.metaLabel}
+                  </label>
+                  <input
+                    type="text"
+                    value={cd.archetype}
+                    onChange={(e) => commitCustom({ archetype: e.target.value })}
+                    className="mt-1.5 w-full rounded-lg px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[var(--text-secondary)]">
+                    {schema.levelLabel}
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={c.level}
+                    onChange={(e) =>
+                      onChangeCharacter({
+                        ...c,
+                        level: Math.max(1, Number(e.target.value) || 1),
+                      })
+                    }
+                    className="font-mono-num mt-1.5 w-full rounded-lg px-3 py-2 text-sm"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-medium text-[var(--text-secondary)]">
+                    Jogador
+                  </label>
+                  <input
+                    type="text"
+                    value={c.player}
+                    onChange={(e) => onChangeCharacter({ ...c, player: e.target.value })}
+                    className="mt-1.5 w-full rounded-lg px-3 py-2 text-sm"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {schema.fields.length > 0 && (
+              <div className="grid grid-cols-1 gap-4 border-t border-[var(--divider)] pt-6 sm:grid-cols-2">
+                {schema.fields.map((f) => (
+                  <div key={f.id} className={f.multiline ? 'sm:col-span-2' : ''}>
+                    <label className="block text-xs font-medium text-[var(--text-secondary)]">
+                      {f.label}
+                    </label>
+                    {f.multiline ? (
+                      <textarea
+                        rows={3}
+                        value={cd.fields[f.key] || ''}
+                        placeholder={f.placeholder || ''}
+                        onChange={(e) =>
+                          commitCustom({
+                            fields: { ...cd.fields, [f.key]: e.target.value },
+                          })
+                        }
+                        className="mt-1.5 w-full rounded-lg px-3 py-2 text-sm"
+                      />
+                    ) : (
+                      <input
+                        type="text"
+                        value={cd.fields[f.key] || ''}
+                        placeholder={f.placeholder || ''}
+                        onChange={(e) =>
+                          commitCustom({
+                            fields: { ...cd.fields, [f.key]: e.target.value },
+                          })
+                        }
+                        className="mt-1.5 w-full rounded-lg px-3 py-2 text-sm"
+                      />
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {tab === 'atributos' && (
+          <div className="space-y-8">
+            <section>
+              <h2 className="text-base font-semibold text-[var(--text-primary)]">Atributos</h2>
+              <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+                {schema.attributes.map((attr) => (
+                  <div key={attr.id} className="rounded-xl bg-[var(--bg-subtle)] p-3">
+                    <div className="flex items-baseline justify-between gap-1">
+                      <span className="text-xs font-semibold text-[var(--text-primary)]">
+                        {attr.key}
+                      </span>
+                      <span className="truncate text-[11px] text-[var(--text-secondary)]">
+                        {attr.label}
+                      </span>
+                    </div>
+                    <input
+                      type="number"
+                      value={cd.attributes[attr.key] ?? attr.defaultValue}
+                      onChange={(e) =>
+                        commitCustom({
+                          attributes: {
+                            ...cd.attributes,
+                            [attr.key]: Number(e.target.value) || 0,
+                          },
+                        })
+                      }
+                      className="font-mono-num mt-2 w-full rounded-lg bg-[var(--bg-surface)] px-2 py-1.5 text-center text-lg font-semibold"
+                    />
+                  </div>
+                ))}
+              </div>
+            </section>
+
+            {schema.resources.length > 0 && (
+              <section className="border-t border-[var(--divider)] pt-6">
+                <h2 className="text-base font-semibold text-[var(--text-primary)]">Recursos</h2>
+                <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  {schema.resources.map((res) => {
+                    const state = cd.resources[res.key] || {
+                      current: res.defaultMax,
+                      maxBonus: 0,
+                    };
+                    const baseMax = evaluateSystemFormula(
+                      res.formula,
+                      res.defaultMax,
+                      cd.attributes,
+                      c.level
+                    );
+                    const totalMax = baseMax + Number(state.maxBonus || 0);
+
+                    return (
+                      <div key={res.id} className="rounded-xl bg-[var(--bg-subtle)] p-4 space-y-2.5">
+                        <div className="flex items-baseline justify-between gap-2">
+                          <span className="text-xs font-medium text-[var(--text-secondary)]">
+                            {res.label}
+                          </span>
+                          <span className="font-mono-num text-xs font-semibold text-[var(--text-primary)]">
+                            {state.current} / {totalMax}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="number"
+                            min={res.allowNegative ? undefined : 0}
+                            value={state.current}
+                            onChange={(e) => {
+                              const raw = Number(e.target.value) || 0;
+                              const nextVal = res.allowNegative ? raw : Math.max(0, raw);
+                              commitCustom({
+                                resources: {
+                                  ...cd.resources,
+                                  [res.key]: { ...state, current: nextVal },
+                                },
+                              });
+                            }}
+                            className="font-mono-num w-24 rounded-lg bg-[var(--bg-surface)] px-3 py-1.5 text-sm font-semibold"
+                          />
+                          <div className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
+                            <span>Bônus máx:</span>
+                            <input
+                              type="number"
+                              value={state.maxBonus}
+                              onChange={(e) =>
+                                commitCustom({
+                                  resources: {
+                                    ...cd.resources,
+                                    [res.key]: {
+                                      ...state,
+                                      maxBonus: Number(e.target.value) || 0,
+                                    },
+                                  },
+                                })
+                              }
+                              className="font-mono-num w-16 rounded-lg bg-[var(--bg-surface)] px-2 py-1 text-xs"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+          </div>
+        )}
+
+        {tab === 'pericias' && (
+          <div className="space-y-4">
+            <h2 className="text-base font-semibold text-[var(--text-primary)]">Perícias</h2>
+            {schema.skills.length === 0 ? (
+              <p className="text-xs text-[var(--text-muted)]">
+                Nenhuma perícia definida neste plugin.
+              </p>
+            ) : (
+              <div className="divide-y divide-[var(--divider)]">
+                {schema.skills.map((sk) => (
+                  <div
+                    key={sk.id}
+                    className="flex items-center justify-between gap-4 py-3"
+                  >
+                    <div>
+                      <span className="text-sm font-medium text-[var(--text-primary)]">
+                        {sk.name}
+                      </span>
+                      {sk.attributeKey && (
+                        <span className="font-mono-num ml-2 text-xs text-[var(--text-muted)]">
+                          ({sk.attributeKey})
+                        </span>
+                      )}
+                    </div>
+                    <input
+                      type="number"
+                      value={cd.skills[sk.name] ?? sk.defaultValue}
+                      onChange={(e) =>
+                        commitCustom({
+                          skills: {
+                            ...cd.skills,
+                            [sk.name]: Number(e.target.value) || 0,
+                          },
+                        })
+                      }
+                      className="font-mono-num w-24 rounded-lg px-3 py-1.5 text-center text-sm"
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {tab === 'listas' && (
+          <div className="space-y-8">
+            {schema.lists.length === 0 ? (
+              <p className="text-xs text-[var(--text-muted)]">
+                Nenhuma lista definida neste plugin.
+              </p>
+            ) : (
+              schema.lists.map((listDef) => {
+                const entries: CustomListEntry[] = cd.lists[listDef.key] || [];
+                return (
+                  <section key={listDef.id} className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+                        {listDef.label}
+                      </h2>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          commitCustom({
+                            lists: {
+                              ...cd.lists,
+                              [listDef.key]: [
+                                ...entries,
+                                { id: uid(), title: '', value: '', notes: '' },
+                              ],
+                            },
+                          })
+                        }
+                        className="inline-flex items-center gap-1 rounded-lg bg-[var(--bg-subtle)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle-hover)]"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        Adicionar
+                      </button>
+                    </div>
+                    {entries.length === 0 ? (
+                      <p className="text-xs text-[var(--text-muted)]">Nenhum item ainda.</p>
+                    ) : (
+                      <div className="space-y-2.5">
+                        {entries.map((entry) => (
+                          <div
+                            key={entry.id}
+                            className="rounded-xl bg-[var(--bg-subtle)] p-3.5 space-y-2"
+                          >
+                            <div className="flex items-center gap-2">
+                              <input
+                                type="text"
+                                value={entry.title}
+                                placeholder={listDef.itemLabel || 'Nome'}
+                                onChange={(e) => {
+                                  const nextList = entries.map((x) =>
+                                    x.id === entry.id ? { ...x, title: e.target.value } : x
+                                  );
+                                  commitCustom({
+                                    lists: { ...cd.lists, [listDef.key]: nextList },
+                                  });
+                                }}
+                                className="flex-1 rounded-lg bg-[var(--bg-surface)] px-3 py-1.5 text-sm font-medium"
+                              />
+                              <input
+                                type="text"
+                                value={entry.value || ''}
+                                placeholder="Valor / Custo"
+                                onChange={(e) => {
+                                  const nextList = entries.map((x) =>
+                                    x.id === entry.id ? { ...x, value: e.target.value } : x
+                                  );
+                                  commitCustom({
+                                    lists: { ...cd.lists, [listDef.key]: nextList },
+                                  });
+                                }}
+                                className="w-28 rounded-lg bg-[var(--bg-surface)] px-3 py-1.5 text-xs"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const nextList = entries.filter((x) => x.id !== entry.id);
+                                  commitCustom({
+                                    lists: { ...cd.lists, [listDef.key]: nextList },
+                                  });
+                                }}
+                                className="rounded-lg p-1.5 text-[var(--danger)] hover:bg-[var(--danger-bg)]"
+                                aria-label="Remover"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                            <textarea
+                              rows={2}
+                              value={entry.notes || ''}
+                              placeholder="Descrição ou efeito..."
+                              onChange={(e) => {
+                                const nextList = entries.map((x) =>
+                                  x.id === entry.id ? { ...x, notes: e.target.value } : x
+                                );
+                                commitCustom({
+                                  lists: { ...cd.lists, [listDef.key]: nextList },
+                                });
+                              }}
+                              className="w-full rounded-lg bg-[var(--bg-surface)] px-3 py-1.5 text-xs"
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+                );
+              })
+            )}
+          </div>
+        )}
+
+        {tab === 'notas' && (
+          <div className="space-y-3">
+            <h2 className="text-base font-semibold text-[var(--text-primary)]">
+              Anotações Gerais
+            </h2>
+            <textarea
+              rows={10}
+              value={cd.notes}
+              onChange={(e) => commitCustom({ notes: e.target.value })}
+              placeholder="História, sessões, contatos e observações..."
+              className="w-full rounded-lg px-3 py-2.5 text-sm leading-relaxed"
+            />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

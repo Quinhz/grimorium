@@ -1,0 +1,497 @@
+{
+  "entities": {
+    "UserPublic": {
+      "title": "UserPublic",
+      "description": "Estado de acesso, nível, validade do passe e controle diário de cota de um usuário do modo online restrito (sem PII).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "blocked"]
+        },
+        "role": {
+          "type": "string",
+          "enum": ["user", "admin"]
+        },
+        "tier": {
+          "type": "string",
+          "enum": ["approved", "premium", "qa"]
+        },
+        "premiumUntil": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data limite opcional de passe premium ou QA/cortesia (Timestamp)."
+        },
+        "maxRoomSlots": {
+          "type": "number"
+        },
+        "invitedByCode": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9\\-]*$"
+        },
+        "quotaDay": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "packetsToday": {
+          "type": "number"
+        },
+        "writesToday": {
+          "type": "number"
+        },
+        "readsToday": {
+          "type": "number"
+        },
+        "mediaBytesToday": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore serverTimestamp() validado como == request.time."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore serverTimestamp() validado como == request.time."
+        }
+      },
+      "required": ["uid", "displayName", "status", "role", "quotaDay", "packetsToday", "createdAt", "updatedAt"]
+    },
+    "UserPrivate": {
+      "title": "UserPrivate",
+      "description": "Dados pessoais (PII) isolados, acessíveis apenas pelo próprio usuário ou Admin Global.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore serverTimestamp() validado como == request.time."
+        }
+      },
+      "required": ["uid", "email", "updatedAt"]
+    },
+    "Invite": {
+      "title": "Invite",
+      "description": "Código de convite limitado criado pelo Admin ou usuário aprovado.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "maxUses": {
+          "type": "number"
+        },
+        "usedCount": {
+          "type": "number"
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore Timestamp futuro de expiração do convite."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore serverTimestamp() validado como == request.time."
+        }
+      },
+      "required": ["code", "ownerUid", "label", "maxUses", "usedCount", "active", "expiresAt", "createdAt"]
+    },
+    "InviteUse": {
+      "title": "InviteUse",
+      "description": "Registro de quem resgatou um convite, permitindo ao dono do convite ou Admin expulsar/revogar.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "kicked"]
+        },
+        "usedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore serverTimestamp() validado como == request.time."
+        }
+      },
+      "required": ["uid", "displayName", "status", "usedAt"]
+    },
+    "Room": {
+      "title": "Room",
+      "description": "Metadados da Mesa online (ponte efêmera; fichas e histórico ficam nos navegadores).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "hostUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "hostDisplayName": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["public", "private"]
+        },
+        "locked": {
+          "type": "boolean"
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["economy", "max"]
+        },
+        "campaignLabel": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "inviteCode": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9\\-]*$"
+        },
+        "inviteExpiresAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "boostUntil": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "boostMaxMembers": {
+          "type": "number"
+        },
+        "memberCount": {
+          "type": "number"
+        },
+        "maxMembers": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore serverTimestamp() validado como == request.time."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore serverTimestamp() validado como == request.time."
+        }
+      },
+      "required": ["id", "hostUid", "name", "active", "memberCount", "maxMembers", "createdAt", "updatedAt"]
+    },
+    "RoomMember": {
+      "title": "RoomMember",
+      "description": "Participante ativo, silenciado ou expulso dentro de uma sala online, incluindo consumo da sessão visível ao Mestre.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "characterName": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "role": {
+          "type": "string",
+          "enum": ["host", "player"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "kicked"]
+        },
+        "muted": {
+          "type": "boolean"
+        },
+        "bannedUntil": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "pingMs": {
+          "type": "number"
+        },
+        "packetsSession": {
+          "type": "number"
+        },
+        "bytesSession": {
+          "type": "number"
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore serverTimestamp() validado como == request.time."
+        }
+      },
+      "required": ["uid", "displayName", "characterName", "role", "status", "joinedAt"]
+    },
+    "RelayPacket": {
+      "title": "RelayPacket",
+      "description": "Pacote efêmero de ponte (dados, sincronização ou mensagem MSG em texto). Apagado após leitura ou expiração.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fromUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "toUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-*]+$"
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["roll", "sheet_patch", "msg_text", "session_snapshot", "admin_notice", "system"]
+        },
+        "payload": {
+          "type": "string",
+          "maxLength": 8192
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore serverTimestamp() validado como == request.time."
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore Timestamp futuro (máximo 24h após createdAt)."
+        }
+      },
+      "required": ["id", "fromUid", "toUid", "kind", "payload", "createdAt", "expiresAt"]
+    },
+    "RoomMediaChunk": {
+      "title": "RoomMediaChunk",
+      "description": "Fragmento efêmero de mídia (imagem, GIF, áudio, retrato ou faixa Musga) transferido entre participantes da sala.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "transferId": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 48,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "index": {
+          "type": "number"
+        },
+        "total": {
+          "type": "number"
+        },
+        "fromUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "toUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-*]+$"
+        },
+        "data": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 262144
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore serverTimestamp() validado como == request.time."
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore Timestamp futuro (máximo 24h após createdAt)."
+        }
+      },
+      "required": ["id", "transferId", "index", "total", "fromUid", "toUid", "data", "createdAt", "expiresAt"]
+    },
+    "SystemConfig": {
+      "title": "SystemConfig",
+      "description": "Configurações globais de economia, manutenção semanal e câmbio para estimativas em R$.",
+      "type": "object",
+      "properties": {
+        "maintenanceWeekday": { "type": "number" },
+        "maintenanceNote": { "type": "string", "maxLength": 160 },
+        "warnThresholdPct": { "type": "number" },
+        "audioBlockPct": { "type": "number" },
+        "strictBlockPct": { "type": "number" },
+        "usdToBrl": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["maintenanceWeekday", "warnThresholdPct", "audioBlockPct", "strictBlockPct", "usdToBrl", "updatedAt"]
+    },
+    "CalibrationSummary": {
+      "title": "CalibrationSummary",
+      "description": "Resumo estritamente anônimo (apenas números técnicos, sem uid/email/conteúdo) para calibrar custos de Mesa Online.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 4, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "durationMin": { "type": "number" },
+        "playerCount": { "type": "number" },
+        "packetsCount": { "type": "number" },
+        "estimatedWrites": { "type": "number" },
+        "estimatedReads": { "type": "number" },
+        "mediaBytes": { "type": "number" },
+        "mediaProfile": { "type": "string", "enum": ["light", "moderate", "heavy"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "durationMin", "playerCount", "packetsCount", "estimatedWrites", "estimatedReads", "mediaBytes", "mediaProfile", "createdAt"]
+    },
+    "BillingEntry": {
+      "title": "BillingEntry",
+      "description": "Registro financeiro (vinculado à conta/sessão) com custo estimado em R$, valor recebido e sobra.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 4, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerLabel": { "type": "string", "maxLength": 60 },
+        "roomId": { "type": "string", "maxLength": 32 },
+        "kind": { "type": "string", "enum": ["session_pass", "monthly", "qa_free"] },
+        "freeTierOnly": { "type": "boolean" },
+        "estimatedWrites": { "type": "number" },
+        "estimatedReads": { "type": "number" },
+        "estimatedCostBrl": { "type": "number" },
+        "paidAmountBrl": { "type": "number" },
+        "remainingBrl": { "type": "number" },
+        "note": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "ownerLabel", "kind", "freeTierOnly", "estimatedWrites", "estimatedReads", "estimatedCostBrl", "paidAmountBrl", "remainingBrl", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserPublic" },
+      "description": "Status de aprovação, nível, validade e contador diário por usuário (sem e-mail)."
+    },
+    "/users/{uid}/private/info": {
+      "schema": { "$ref": "#/entities/UserPrivate" },
+      "description": "E-mail e dados privados isolados (PII)."
+    },
+    "/invites/{code}": {
+      "schema": { "$ref": "#/entities/Invite" },
+      "description": "Convites criados pelo Admin ou por usuários aprovados."
+    },
+    "/invites/{code}/uses/{uid}": {
+      "schema": { "$ref": "#/entities/InviteUse" },
+      "description": "Registro de quem resgatou o convite (permite expulsão)."
+    },
+    "/rooms/{roomId}": {
+      "schema": { "$ref": "#/entities/Room" },
+      "description": "Metadados da sala online."
+    },
+    "/rooms/{roomId}/members/{uid}": {
+      "schema": { "$ref": "#/entities/RoomMember" },
+      "description": "Membros ativos/expulsos, moderação, ping e consumo da sessão."
+    },
+    "/rooms/{roomId}/packets/{packetId}": {
+      "schema": { "$ref": "#/entities/RelayPacket" },
+      "description": "Ponte efêmera de mensagens e eventos da sala (metadados leves)."
+    },
+    "/rooms/{roomId}/media/{chunkId}": {
+      "schema": { "$ref": "#/entities/RoomMediaChunk" },
+      "description": "Transferência efêmera em fragmentos de arquivos, fotos de perfil e áudios da sala."
+    },
+    "/config/{docId}": {
+      "schema": { "$ref": "#/entities/SystemConfig" },
+      "description": "Configuração global (dia de manutenção semanal, faixas de economia e câmbio)."
+    },
+    "/calibration/{summaryId}": {
+      "schema": { "$ref": "#/entities/CalibrationSummary" },
+      "description": "Resumos estritamente anônimos de calibração de custos da Mesa Online."
+    },
+    "/billing/{entryId}": {
+      "schema": { "$ref": "#/entities/BillingEntry" },
+      "description": "Registros financeiros (vinculados à conta/sessão) com custo estimado em R$ e sobra."
+    }
+  }
+}

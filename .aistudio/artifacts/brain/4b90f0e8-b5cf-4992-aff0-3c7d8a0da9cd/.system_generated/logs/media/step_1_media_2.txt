@@ -1,0 +1,341 @@
+rules_version = '2';
+
+// =============================================================================
+// Yuki 27.0 — Regras de Segurança (Modo Ponte Efêmera / Acesso Restrito)
+//
+// ATENÇÃO ANTES DE PUBLICAR NO SEU OUTRO PROJETO FIREBASE:
+// 1. Substitua o e-mail em isGlobalAdmin() pela sua conta Google real.
+// 2. Teste cada cenário no "Simulador de Regras" do Firebase Console.
+// 3. Estas regras seguem o princípio "negar tudo por padrão".
+// =============================================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- Funções base ----------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isGlobalAdmin() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'marcossocram30z30@gmail.com';
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidCode(code) {
+      return code is string && code.size() >= 4 && code.size() <= 32 && code.matches('^[A-Z0-9\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function userDocPath(uid) {
+      return /databases/$(database)/documents/users/$(uid);
+    }
+
+    function isApprovedUser() {
+      return isGlobalAdmin() || (
+        isSignedIn()
+        && exists(userDocPath(request.auth.uid))
+        && get(userDocPath(request.auth.uid)).data.status == 'approved'
+      );
+    }
+
+    function isNotBlocked() {
+      return isGlobalAdmin() || !(
+        isSignedIn()
+        && exists(userDocPath(request.auth.uid))
+        && get(userDocPath(request.auth.uid)).data.status == 'blocked'
+      );
+    }
+
+    function roomPath(roomId) {
+      return /databases/$(database)/documents/rooms/$(roomId);
+    }
+
+    function memberPath(roomId, uid) {
+      return /databases/$(database)/documents/rooms/$(roomId)/members/$(uid);
+    }
+
+    function invitePath(code) {
+      return /databases/$(database)/documents/invites/$(code);
+    }
+
+    function isActiveRoomMember(roomId) {
+      return isSignedIn()
+        && exists(memberPath(roomId, request.auth.uid))
+        && get(memberPath(roomId, request.auth.uid)).data.status == 'active';
+    }
+
+    function isRoomHost(roomId) {
+      return isSignedIn()
+        && exists(roomPath(roomId))
+        && get(roomPath(roomId)).data.hostUid == request.auth.uid;
+    }
+
+    // ---------- Validadores de esquema (sincronizados com firebase-blueprint.json) ----------
+    function isValidUserPublic(data, uid) {
+      return data.keys().hasAll(['uid', 'displayName', 'status', 'role', 'quotaDay', 'packetsToday', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'status', 'role', 'invitedByCode', 'quotaDay', 'packetsToday', 'createdAt', 'updatedAt'])
+        && data.uid == uid
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60
+        && data.status in ['pending', 'approved', 'blocked']
+        && data.role in ['user', 'admin']
+        && (!('invitedByCode' in data) || (data.invitedByCode is string && data.invitedByCode.size() <= 32 && data.invitedByCode.matches('^[A-Z0-9\\-]*$')))
+        && data.quotaDay is string && data.quotaDay.size() == 10 && data.quotaDay.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.packetsToday is number && data.packetsToday >= 0 && data.packetsToday <= 500
+        && data.createdAt is number && data.updatedAt is number;
+    }
+
+    function isValidUserPrivate(data, uid) {
+      return data.keys().hasAll(['uid', 'email', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'updatedAt'])
+        && data.uid == uid
+        && data.email is string && data.email.size() <= 160
+        && data.updatedAt is number;
+    }
+
+    function isValidInvite(data, code) {
+      return data.keys().hasAll(['code', 'ownerUid', 'label', 'maxUses', 'usedCount', 'active', 'expiresAt', 'createdAt'])
+        && data.keys().hasOnly(['code', 'ownerUid', 'label', 'maxUses', 'usedCount', 'active', 'expiresAt', 'createdAt'])
+        && data.code == code
+        && data.ownerUid is string && isValidId(data.ownerUid)
+        && data.label is string && data.label.size() <= 60
+        && data.maxUses is number && data.maxUses >= 1 && data.maxUses <= 50
+        && data.usedCount is number && data.usedCount >= 0 && data.usedCount <= data.maxUses
+        && data.active is bool
+        && data.expiresAt is number
+        && data.createdAt is number;
+    }
+
+    function isValidInviteUse(data, uid) {
+      return data.keys().hasAll(['uid', 'displayName', 'status', 'usedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'status', 'usedAt'])
+        && data.uid == uid
+        && data.displayName is string && data.displayName.size() <= 60
+        && data.status in ['active', 'kicked']
+        && data.usedAt is number;
+    }
+
+    function isValidRoom(data, roomId) {
+      return data.keys().hasAll(['id', 'hostUid', 'name', 'active', 'memberCount', 'maxMembers', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'hostUid', 'name', 'active', 'inviteCode', 'memberCount', 'maxMembers', 'createdAt', 'updatedAt'])
+        && data.id == roomId
+        && data.hostUid is string && isValidId(data.hostUid)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 60
+        && data.active is bool
+        && (!('inviteCode' in data) || (data.inviteCode is string && data.inviteCode.size() <= 32 && data.inviteCode.matches('^[A-Z0-9\\-]*$')))
+        && data.memberCount is number && data.memberCount >= 0 && data.memberCount <= data.maxMembers
+        && data.maxMembers is number && data.maxMembers >= 1 && data.maxMembers <= 20
+        && data.createdAt is number && data.updatedAt is number;
+    }
+
+    function isValidMember(data, uid) {
+      return data.keys().hasAll(['uid', 'displayName', 'characterName', 'role', 'status', 'joinedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'characterName', 'role', 'status', 'joinedAt'])
+        && data.uid == uid
+        && data.displayName is string && data.displayName.size() <= 60
+        && data.characterName is string && data.characterName.size() <= 60
+        && data.role in ['host', 'player']
+        && data.status in ['active', 'kicked']
+        && data.joinedAt is number;
+    }
+
+    function isValidPacket(data, packetId) {
+      return data.keys().hasAll(['id', 'fromUid', 'toUid', 'kind', 'payload', 'createdAt', 'expiresAt'])
+        && data.keys().hasOnly(['id', 'fromUid', 'toUid', 'kind', 'payload', 'createdAt', 'expiresAt'])
+        && data.id == packetId
+        && data.fromUid == request.auth.uid
+        && data.toUid is string && data.toUid.size() >= 1 && data.toUid.size() <= 128 && data.toUid.matches('^[a-zA-Z0-9_\\-*]+$')
+        && data.kind in ['roll', 'sheet_patch', 'msg_text', 'session_snapshot', 'admin_notice', 'system']
+        && data.payload is string && data.payload.size() <= 8192
+        && data.createdAt is number
+        && data.expiresAt is number
+        && data.expiresAt > data.createdAt
+        && data.expiresAt <= data.createdAt + 86400000;
+    }
+
+    // ---------- /users/{uid} (status e cota diária, sem PII) ----------
+    match /users/{uid} {
+      allow get: if isValidId(uid) && (isGlobalAdmin() || (isSignedIn() && request.auth.uid == uid));
+      allow list: if isGlobalAdmin();
+
+      // Novo usuário só pode se criar como "pending" e role "user"
+      // (ou já "approved" se o mesmo batch incrementar um convite válido via getAfter).
+      allow create: if isValidId(uid) && isSignedIn() && request.auth.uid == uid
+        && isValidUserPublic(incoming(), uid)
+        && incoming().role == 'user'
+        && incoming().packetsToday == 0
+        && (
+          incoming().status == 'pending'
+          || (
+            incoming().status == 'approved'
+            && 'invitedByCode' in incoming()
+            && isValidCode(incoming().invitedByCode)
+            && exists(invitePath(incoming().invitedByCode))
+            && get(invitePath(incoming().invitedByCode)).data.active == true
+            && get(invitePath(incoming().invitedByCode)).data.usedCount < get(invitePath(incoming().invitedByCode)).data.maxUses
+            && getAfter(invitePath(incoming().invitedByCode)).data.usedCount == get(invitePath(incoming().invitedByCode)).data.usedCount + 1
+            && existsAfter(/databases/$(database)/documents/invites/$(incoming().invitedByCode)/uses/$(uid))
+          )
+        );
+
+      allow update: if isValidId(uid) && isValidUserPublic(incoming(), uid) && (
+        // Admin global pode aprovar, bloquear ou revogar qualquer conta
+        isGlobalAdmin()
+        // Próprio usuário só pode atualizar nome e contador diário (sem mudar role nem status para approved)
+        || (
+          isSignedIn() && request.auth.uid == uid
+          && existing().status != 'blocked'
+          && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'quotaDay', 'packetsToday', 'updatedAt'])
+          && incoming().role == existing().role
+          && incoming().status == existing().status
+          && (
+            (incoming().quotaDay == existing().quotaDay && incoming().packetsToday >= existing().packetsToday)
+            || (incoming().quotaDay > existing().quotaDay && incoming().packetsToday <= 1)
+          )
+        )
+      );
+
+      allow delete: if isValidId(uid) && isGlobalAdmin();
+
+      // ---------- /users/{uid}/private/info (e-mail / PII isolado) ----------
+      match /private/{docId} {
+        allow read: if docId == 'info' && (isGlobalAdmin() || (isSignedIn() && request.auth.uid == uid));
+        allow create, update: if docId == 'info' && isSignedIn() && request.auth.uid == uid
+          && isValidUserPrivate(incoming(), uid);
+        allow delete: if isGlobalAdmin();
+      }
+    }
+
+    // ---------- /invites/{code} (convites limitados e gerenciáveis) ----------
+    match /invites/{code} {
+      allow get: if isValidCode(code) && isSignedIn() && isNotBlocked();
+      allow list: if isGlobalAdmin() || (isApprovedUser() && resource.data.ownerUid == request.auth.uid);
+
+      allow create: if isValidCode(code) && isApprovedUser()
+        && isValidInvite(incoming(), code)
+        && incoming().ownerUid == request.auth.uid
+        && incoming().usedCount == 0
+        && incoming().active == true;
+
+      allow update: if isValidCode(code) && isValidInvite(incoming(), code) && (
+        // Dono do convite ou Admin podem revogar, ajustar rótulo ou limite
+        (isGlobalAdmin() || (isApprovedUser() && existing().ownerUid == request.auth.uid))
+        // Resgate atômico +1 por usuário não bloqueado
+        || (
+          isSignedIn() && isNotBlocked()
+          && existing().active == true
+          && existing().usedCount < existing().maxUses
+          && incoming().diff(existing()).affectedKeys().hasOnly(['usedCount'])
+          && incoming().usedCount == existing().usedCount + 1
+          && existsAfter(/databases/$(database)/documents/invites/$(code)/uses/$(request.auth.uid))
+        )
+      );
+
+      allow delete: if isValidCode(code) && (isGlobalAdmin() || (isApprovedUser() && existing().ownerUid == request.auth.uid));
+
+      // ---------- /invites/{code}/uses/{uid} (quem entrou + expulsão) ----------
+      match /uses/{uid} {
+        allow read: if isGlobalAdmin()
+          || (isApprovedUser() && get(invitePath(code)).data.ownerUid == request.auth.uid)
+          || (isSignedIn() && request.auth.uid == uid);
+
+        allow create: if isValidCode(code) && isValidId(uid) && isSignedIn() && isNotBlocked()
+          && request.auth.uid == uid
+          && isValidInviteUse(incoming(), uid)
+          && incoming().status == 'active'
+          && getAfter(invitePath(code)).data.usedCount == get(invitePath(code)).data.usedCount + 1;
+
+        allow update: if isValidCode(code) && isValidId(uid)
+          && (isGlobalAdmin() || (isApprovedUser() && get(invitePath(code)).data.ownerUid == request.auth.uid))
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status'])
+          && incoming().status in ['active', 'kicked'];
+
+        allow delete: if isValidCode(code) && isValidId(uid)
+          && (isGlobalAdmin() || (isApprovedUser() && get(invitePath(code)).data.ownerUid == request.auth.uid));
+      }
+    }
+
+    // ---------- /rooms/{roomId} (ponte online de mesa) ----------
+    match /rooms/{roomId} {
+      allow get: if isValidCode(roomId) && (isGlobalAdmin() || isApprovedUser());
+      allow list: if isGlobalAdmin() || (isApprovedUser() && resource.data.hostUid == request.auth.uid);
+
+      allow create: if isValidCode(roomId) && isApprovedUser()
+        && isValidRoom(incoming(), roomId)
+        && incoming().hostUid == request.auth.uid
+        && incoming().active == true
+        && incoming().memberCount == 1;
+
+      allow update: if isValidCode(roomId) && isValidRoom(incoming(), roomId) && (
+        isGlobalAdmin()
+        || (isApprovedUser() && existing().hostUid == request.auth.uid)
+      );
+
+      allow delete: if isValidCode(roomId) && (isGlobalAdmin() || (isApprovedUser() && existing().hostUid == request.auth.uid));
+
+      // ---------- /rooms/{roomId}/members/{uid} ----------
+      match /members/{uid} {
+        allow read: if isValidCode(roomId) && (isGlobalAdmin() || isRoomHost(roomId) || isActiveRoomMember(roomId));
+
+        allow create: if isValidCode(roomId) && isValidId(uid) && isApprovedUser()
+          && request.auth.uid == uid
+          && isValidMember(incoming(), uid)
+          && incoming().status == 'active'
+          && get(roomPath(roomId)).data.active == true
+          && (incoming().role == 'player' || (incoming().role == 'host' && get(roomPath(roomId)).data.hostUid == uid));
+
+        allow update: if isValidCode(roomId) && isValidId(uid) && isValidMember(incoming(), uid) && (
+          // Admin global ou Mestre da sala podem expulsar um participante
+          isGlobalAdmin()
+          || isRoomHost(roomId)
+          // Jogador só atualiza nome de exibição / personagem se não estiver expulso
+          || (
+            isApprovedUser() && request.auth.uid == uid
+            && existing().status == 'active'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'characterName'])
+          )
+        );
+
+        allow delete: if isValidCode(roomId) && isValidId(uid) && (isGlobalAdmin() || isRoomHost(roomId) || request.auth.uid == uid);
+      }
+
+      // ---------- /rooms/{roomId}/packets/{packetId} (ponte efêmera) ----------
+      match /packets/{packetId} {
+        allow read: if isValidCode(roomId) && (isGlobalAdmin() || isRoomHost(roomId) || isActiveRoomMember(roomId));
+
+        allow create: if isValidCode(roomId) && isValidId(packetId) && isValidPacket(incoming(), packetId) && (
+          // Admin global pode enviar avisos especiais ("Admin na linha") em qualquer sala ativa
+          (isGlobalAdmin() && incoming().kind == 'admin_notice')
+          // Membro aprovado e ativo (não expulso) envia pacotes leves (rolagens, texto, patches)
+          || (isApprovedUser() && isActiveRoomMember(roomId) && incoming().kind != 'admin_notice')
+        );
+
+        // Pacotes de ponte são imutáveis; só podem ser apagados após leitura/entrega
+        allow update: if false;
+
+        allow delete: if isValidCode(roomId) && isValidId(packetId) && (
+          isGlobalAdmin()
+          || isRoomHost(roomId)
+          || (isActiveRoomMember(roomId) && (existing().toUid == request.auth.uid || existing().fromUid == request.auth.uid))
+        );
+      }
+    }
+
+    // ---------- Fallback global: negar tudo que não foi liberado acima ----------
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

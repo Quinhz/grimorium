@@ -1,0 +1,2050 @@
+<!DOCTYPE html>
+<html lang="pt-BR" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Zai</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-canvas: #fafaf9;
+      --bg-sidebar: #f3f3f1;
+      --bg-surface: #ecece9;
+      --bg-hover: #e6e6e2;
+      --bg-active: #e0e0db;
+      --text-primary: #1f1f1f;
+      --text-secondary: #686865;
+      --text-muted: #989894;
+      --accent: #3f3f3c;
+      --hairline: rgba(0, 0, 0, 0.06);
+      --link-bg: rgba(0, 0, 0, 0.045);
+      --link-hover: rgba(0, 0, 0, 0.09);
+      --shadow-float: 0 18px 48px rgba(0, 0, 0, 0.12), 0 4px 12px rgba(0, 0, 0, 0.05);
+    }
+
+    html.dark {
+      --bg-canvas: #141414;
+      --bg-sidebar: #181818;
+      --bg-surface: #202020;
+      --bg-hover: #242424;
+      --bg-active: #2b2b2b;
+      --text-primary: #d8d8d6;
+      --text-secondary: #8c8c88;
+      --text-muted: #5c5c58;
+      --accent: #c4c4c0;
+      --hairline: rgba(255, 255, 255, 0.05);
+      --link-bg: rgba(255, 255, 255, 0.06);
+      --link-hover: rgba(255, 255, 255, 0.11);
+      --shadow-float: 0 24px 60px rgba(0, 0, 0, 0.55), 0 6px 16px rgba(0, 0, 0, 0.35);
+    }
+
+    * {
+      box-sizing: border-box;
+      outline: none;
+    }
+
+    *:focus,
+    *:focus-visible,
+    textarea:focus,
+    input:focus,
+    button:focus {
+      outline: none !important;
+      box-shadow: none !important;
+    }
+
+    ::selection {
+      background-color: var(--bg-active);
+      color: var(--text-primary);
+    }
+
+    html, body {
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      background-color: var(--bg-canvas);
+      color: var(--text-primary);
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      transition: background-color 0.2s ease, color 0.2s ease;
+    }
+
+    .font-mono-editor {
+      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    /* Barras de rolagem discretas */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: var(--hairline);
+      border-radius: 999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: var(--text-muted);
+    }
+
+    /* Utilitários tonais sem outlines */
+    .bg-canvas { background-color: var(--bg-canvas); }
+    .bg-sidebar { background-color: var(--bg-sidebar); }
+    .bg-surface { background-color: var(--bg-surface); }
+    .text-primary { color: var(--text-primary); }
+    .text-secondary { color: var(--text-secondary); }
+    .text-muted { color: var(--text-muted); }
+
+    .btn-ghost {
+      background: transparent;
+      color: var(--text-secondary);
+      border: none;
+      border-radius: 6px;
+      transition: background-color 0.15s ease, color 0.15s ease;
+      cursor: pointer;
+    }
+    .btn-ghost:hover {
+      background-color: var(--bg-hover);
+      color: var(--text-primary);
+    }
+    .btn-ghost.active {
+      background-color: var(--bg-active);
+      color: var(--text-primary);
+    }
+
+    .btn-tonal {
+      background-color: var(--bg-surface);
+      color: var(--text-primary);
+      border: none;
+      border-radius: 6px;
+      transition: background-color 0.15s ease;
+      cursor: pointer;
+    }
+    .btn-tonal:hover {
+      background-color: var(--bg-active);
+    }
+
+    .hairline-r { border-right: 1px solid var(--hairline); }
+    .hairline-l { border-left: 1px solid var(--hairline); }
+    .hairline-b { border-bottom: 1px solid var(--hairline); }
+
+    .nav-item {
+      border-radius: 6px;
+      transition: background-color 0.12s ease, color 0.12s ease;
+      cursor: pointer;
+    }
+    .nav-item:hover {
+      background-color: var(--bg-hover);
+    }
+    .nav-item.active {
+      background-color: var(--bg-active);
+      color: var(--text-primary);
+    }
+    .nav-item .item-actions {
+      opacity: 0;
+      transition: opacity 0.12s ease;
+    }
+    .nav-item:hover .item-actions,
+    .nav-item.active .item-actions {
+      opacity: 1;
+    }
+
+    /* Tipografia da visualização de leitura (Markdown) */
+    .prose-zai {
+      color: var(--text-primary);
+      line-height: 1.75;
+      font-size: 15.5px;
+    }
+    .prose-zai h1 {
+      font-size: 1.85rem;
+      font-weight: 600;
+      letter-spacing: -0.025em;
+      margin: 0 0 1.2rem 0;
+      line-height: 1.25;
+    }
+    .prose-zai h2 {
+      font-size: 1.35rem;
+      font-weight: 600;
+      letter-spacing: -0.015em;
+      margin: 2rem 0 0.75rem 0;
+      line-height: 1.35;
+    }
+    .prose-zai h3 {
+      font-size: 1.1rem;
+      font-weight: 600;
+      margin: 1.5rem 0 0.5rem 0;
+    }
+    .prose-zai p {
+      margin: 0 0 1.05rem 0;
+    }
+    .prose-zai strong {
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+    .prose-zai em {
+      font-style: italic;
+    }
+    .prose-zai blockquote {
+      margin: 1.25rem 0;
+      padding: 0.75rem 1.1rem;
+      background-color: var(--bg-sidebar);
+      border-radius: 6px;
+      color: var(--text-secondary);
+      font-style: italic;
+    }
+    .prose-zai code {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.86em;
+      background-color: var(--bg-surface);
+      padding: 0.15em 0.4em;
+      border-radius: 4px;
+    }
+    .prose-zai pre {
+      background-color: var(--bg-sidebar);
+      padding: 1rem 1.15rem;
+      border-radius: 8px;
+      overflow-x: auto;
+      margin: 1.25rem 0;
+    }
+    .prose-zai pre code {
+      background: transparent;
+      padding: 0;
+      font-size: 0.85em;
+      line-height: 1.6;
+    }
+    .prose-zai ul {
+      margin: 0.5rem 0 1.1rem 0;
+      padding-left: 1.3rem;
+      list-style-type: disc;
+    }
+    .prose-zai li {
+      margin: 0.35rem 0;
+    }
+    .prose-zai hr {
+      border: none;
+      height: 1px;
+      background-color: var(--hairline);
+      margin: 2rem 0;
+    }
+    .prose-zai .checklist-item {
+      list-style: none;
+      margin-left: -1.3rem;
+      display: flex;
+      align-items: flex-start;
+      gap: 0.6rem;
+      cursor: pointer;
+    }
+    .prose-zai .checklist-box {
+      width: 15px;
+      height: 15px;
+      margin-top: 0.32rem;
+      border-radius: 4px;
+      background-color: var(--bg-surface);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      transition: background-color 0.15s ease;
+    }
+    .prose-zai .checklist-item.checked .checklist-box {
+      background-color: var(--text-secondary);
+      color: var(--bg-canvas);
+    }
+    .prose-zai .checklist-item.checked span.checklist-text {
+      text-decoration: line-through;
+      color: var(--text-muted);
+    }
+
+    /* WikiLinks */
+    .wikilink {
+      color: var(--text-primary);
+      background-color: var(--link-bg);
+      padding: 0.08em 0.35em;
+      border-radius: 4px;
+      text-decoration: none;
+      cursor: pointer;
+      font-weight: 500;
+      transition: background-color 0.15s ease;
+    }
+    .wikilink:hover {
+      background-color: var(--link-hover);
+    }
+    .wikilink.missing {
+      color: var(--text-secondary);
+      font-style: italic;
+    }
+
+    /* Links externos */
+    .extlink {
+      color: var(--text-primary);
+      text-decoration: underline;
+      text-decoration-color: var(--text-muted);
+      text-underline-offset: 3px;
+      cursor: pointer;
+      transition: text-decoration-color 0.15s ease;
+    }
+    .extlink:hover {
+      text-decoration-color: var(--text-primary);
+    }
+
+    /* Live Preview linha por linha */
+    .lp-editor {
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+    }
+    .lp-line {
+      position: relative;
+      min-height: 1.75rem;
+      line-height: 1.75;
+      font-size: 15.5px;
+      cursor: text;
+      border-radius: 4px;
+    }
+    .lp-line-view {
+      min-height: 1.75rem;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .lp-line-view:empty::before {
+      content: '\00a0';
+      display: inline-block;
+    }
+    .lp-line-input {
+      width: 100%;
+      border: none;
+      outline: none;
+      box-shadow: none;
+      background: transparent;
+      color: var(--text-primary);
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      font-size: 15.5px;
+      line-height: 1.75;
+      padding: 0;
+      margin: 0;
+      resize: none;
+      overflow: hidden;
+      display: block;
+      appearance: none;
+      -webkit-appearance: none;
+    }
+    .lp-line-input:focus {
+      outline: none;
+      box-shadow: none;
+      background: transparent;
+    }
+    .lp-line-input::placeholder {
+      color: var(--text-muted);
+    }
+    .lp-h1 {
+      font-size: 1.65rem;
+      font-weight: 600;
+      letter-spacing: -0.025em;
+      line-height: 1.3;
+      margin-top: 0.75rem;
+      margin-bottom: 0.2rem;
+    }
+    .lp-h2 {
+      font-size: 1.3rem;
+      font-weight: 600;
+      letter-spacing: -0.015em;
+      line-height: 1.35;
+      margin-top: 1.15rem;
+      margin-bottom: 0.15rem;
+    }
+    .lp-h3 {
+      font-size: 1.08rem;
+      font-weight: 600;
+      line-height: 1.4;
+      margin-top: 0.85rem;
+      margin-bottom: 0.1rem;
+    }
+    .lp-quote {
+      background-color: var(--bg-sidebar);
+      padding: 0.45rem 0.9rem;
+      border-radius: 6px;
+      color: var(--text-secondary);
+      font-style: italic;
+    }
+    .lp-bullet {
+      display: flex;
+      align-items: flex-start;
+      gap: 0.65rem;
+      padding-left: 0.35rem;
+    }
+    .lp-bullet-dot {
+      width: 5px;
+      height: 5px;
+      border-radius: 999px;
+      background-color: var(--text-secondary);
+      margin-top: 0.7rem;
+      flex-shrink: 0;
+    }
+    .lp-check {
+      display: flex;
+      align-items: flex-start;
+      gap: 0.6rem;
+      padding-left: 0.15rem;
+    }
+    .lp-check-box {
+      width: 15px;
+      height: 15px;
+      margin-top: 0.42rem;
+      border-radius: 4px;
+      background-color: var(--bg-surface);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      cursor: pointer;
+      transition: background-color 0.15s ease;
+    }
+    .lp-check-box:hover {
+      background-color: var(--bg-active);
+    }
+    .lp-check.checked .lp-check-box {
+      background-color: var(--text-secondary);
+      color: var(--bg-canvas);
+    }
+    .lp-check.checked .lp-check-text {
+      text-decoration: line-through;
+      color: var(--text-muted);
+    }
+    .lp-hr {
+      padding: 0.7rem 0;
+    }
+    .lp-hr::after {
+      content: '';
+      display: block;
+      height: 1px;
+      width: 100%;
+      background-color: var(--hairline);
+    }
+    .lp-code-line {
+      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.86em;
+      background-color: var(--bg-sidebar);
+      padding: 0.08rem 0.9rem;
+      line-height: 1.65;
+      color: var(--text-primary);
+    }
+    .lp-code-fence {
+      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.75em;
+      color: var(--text-muted);
+      background-color: var(--bg-sidebar);
+      padding: 0.25rem 0.9rem;
+      border-radius: 6px 6px 0 0;
+    }
+    .lp-code-fence.end {
+      border-radius: 0 0 6px 6px;
+      min-height: 0.6rem;
+      padding: 0.1rem 0.9rem;
+    }
+    .lp-code-fence.empty-label {
+      min-height: 0.6rem;
+      padding: 0.1rem 0.9rem;
+    }
+    .lp-line-view del {
+      text-decoration: line-through;
+      color: var(--text-muted);
+    }
+    .lp-line-view code {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.86em;
+      background-color: var(--bg-surface);
+      padding: 0.12em 0.38em;
+      border-radius: 4px;
+    }
+    .lp-line-view strong {
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    #note-title-input {
+      width: 100%;
+      border: none;
+      outline: none;
+      box-shadow: none;
+      background: transparent;
+      color: var(--text-primary);
+      font-size: 1.95rem;
+      font-weight: 600;
+      letter-spacing: -0.025em;
+      line-height: 1.25;
+      padding: 0;
+      appearance: none;
+      -webkit-appearance: none;
+    }
+    #note-title-input::placeholder {
+      color: var(--text-muted);
+    }
+
+    .floating-panel {
+      background-color: var(--bg-sidebar);
+      box-shadow: var(--shadow-float);
+      border-radius: 12px;
+    }
+
+    .input-tonal {
+      background-color: var(--bg-surface);
+      color: var(--text-primary);
+      border: none;
+      border-radius: 6px;
+      transition: background-color 0.15s ease;
+    }
+    .input-tonal::placeholder {
+      color: var(--text-muted);
+    }
+    .input-tonal:focus {
+      background-color: var(--bg-active);
+    }
+
+    .zai-logo {
+      width: 22px;
+      height: 22px;
+      object-fit: contain;
+      display: block;
+    }
+    html.dark .zai-logo {
+      filter: invert(0.88);
+    }
+  </style>
+</head>
+<body class="overflow-hidden">
+
+  <!-- Container principal -->
+  <div id="app" class="flex h-screen w-screen overflow-hidden">
+
+    <!-- Barra lateral esquerda (Explorador de arquivos) -->
+    <aside id="sidebar-left" class="bg-sidebar flex flex-col w-64 flex-shrink-0 transition-all duration-200 overflow-hidden select-none">
+      <!-- Marca Zai -->
+      <div class="h-12 px-4 flex items-center justify-between flex-shrink-0">
+        <div class="flex items-center gap-2.5">
+          <img src="zai_logo.svg" alt="Zai" class="zai-logo">
+          <span class="font-semibold text-sm tracking-tight text-primary">Zai</span>
+        </div>
+        <div class="flex items-center gap-0.5">
+          <button id="btn-new-note" class="btn-ghost p-1.5" title="Nova nota">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 5v14M5 12h14"/>
+            </svg>
+          </button>
+          <button id="btn-new-folder" class="btn-ghost p-1.5" title="Nova pasta">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>
+              <path d="M12 10v6M9 13h6"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Busca rápida lateral -->
+      <div class="px-3 pb-2.5 flex-shrink-0">
+        <div class="relative flex items-center">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="absolute left-2.5 text-muted pointer-events-none">
+            <circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>
+          </svg>
+          <input id="sidebar-search" type="text" placeholder="Filtrar notas..." class="input-tonal w-full text-xs py-1.5 pl-8 pr-2.5">
+        </div>
+      </div>
+
+      <!-- Lista de pastas e notas -->
+      <div id="file-tree" class="flex-1 overflow-y-auto px-2 pb-4 space-y-0.5 text-[13px]"></div>
+
+      <!-- Rodapé da barra lateral -->
+      <div class="px-3 py-2.5 flex items-center justify-between flex-shrink-0">
+        <button id="btn-open-switcher" class="btn-ghost px-2 py-1 text-xs flex items-center gap-2 w-full justify-between">
+          <span class="flex items-center gap-1.5">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>
+            </svg>
+            Buscar ou criar
+          </span>
+          <span class="text-[10px] text-muted font-mono-editor">Ctrl K</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Área central -->
+    <main class="flex-1 flex flex-col min-w-0 bg-canvas relative">
+      <!-- Barra superior minimalista -->
+      <header class="h-12 px-3 flex items-center justify-between flex-shrink-0 select-none">
+        <div class="flex items-center gap-1 min-w-0">
+          <button id="btn-toggle-left" class="btn-ghost p-1.5" title="Alternar barra lateral">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/>
+            </svg>
+          </button>
+          <span id="breadcrumb" class="text-xs text-muted truncate ml-1.5"></span>
+        </div>
+
+        <div class="flex items-center gap-1">
+          <button id="btn-open-graph" class="btn-ghost p-1.5" title="Grafo de conhecimento">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="7" r="2.5"/><circle cx="12" cy="18" r="2.5"/>
+              <path d="M8.3 7.1 15.6 7"/><path d="M7.3 8.2 10.7 15.8"/><path d="M16.7 9.2 13.3 15.8"/>
+            </svg>
+          </button>
+
+          <button id="btn-toggle-theme" class="btn-ghost p-1.5" title="Alternar tema escuro/claro">
+            <svg id="icon-theme-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" class="hidden">
+              <circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+            </svg>
+            <svg id="icon-theme-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
+            </svg>
+          </button>
+
+          <button id="btn-toggle-right" class="btn-ghost p-1.5" title="Alternar painel de conexões">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/>
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- Workspace único: Editor Live Preview -->
+      <div id="workspace" class="flex-1 flex min-h-0 overflow-y-auto">
+        <div class="w-full max-w-3xl mx-auto px-6 sm:px-10 py-10 flex-1 flex flex-col">
+          <input id="note-title-input" type="text" placeholder="Sem título" autocomplete="off" spellcheck="false">
+          <div class="h-6 flex-shrink-0"></div>
+          <div id="live-editor" class="lp-editor flex-1"></div>
+          <!-- Área clicável abaixo para criar/focar a última linha -->
+          <div id="editor-tail" class="flex-1 min-h-[30vh] cursor-text"></div>
+        </div>
+      </div>
+    </main>
+
+    <!-- Painel direito (Backlinks e Sumário) -->
+    <aside id="sidebar-right" class="bg-sidebar flex flex-col w-64 flex-shrink-0 transition-all duration-200 overflow-hidden select-none">
+      <div class="h-12 px-4 flex items-center justify-between flex-shrink-0">
+        <span class="text-xs font-medium text-secondary uppercase tracking-wider">Conexões</span>
+      </div>
+
+      <div class="flex-1 overflow-y-auto px-3 pb-6 space-y-6">
+        <!-- Backlinks -->
+        <div>
+          <h3 class="text-[11px] font-medium text-muted uppercase tracking-wider px-1 mb-2">Mencionado em</h3>
+          <div id="backlinks-list" class="space-y-1 text-[13px]"></div>
+        </div>
+
+        <!-- Links de saída -->
+        <div>
+          <h3 class="text-[11px] font-medium text-muted uppercase tracking-wider px-1 mb-2">Links nesta nota</h3>
+          <div id="outlinks-list" class="space-y-1 text-[13px]"></div>
+        </div>
+
+        <!-- Sumário -->
+        <div>
+          <h3 class="text-[11px] font-medium text-muted uppercase tracking-wider px-1 mb-2">Estrutura</h3>
+          <div id="outline-list" class="space-y-0.5 text-[13px]"></div>
+        </div>
+
+        <!-- Metadados discretos -->
+        <div class="pt-4" style="border-top: 1px solid var(--hairline);">
+          <div id="note-meta" class="px-1 text-[11px] text-muted space-y-1"></div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- Modal: Quick Switcher (Ctrl+K) -->
+  <div id="switcher-modal" class="fixed inset-0 z-50 hidden items-start justify-center pt-[14vh] px-4" style="background-color: rgba(0,0,0,0.35);">
+    <div class="floating-panel w-full max-w-lg overflow-hidden">
+      <div class="px-4 py-3 flex items-center gap-3 hairline-b">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" class="text-muted flex-shrink-0">
+          <circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>
+        </svg>
+        <input id="switcher-input" type="text" placeholder="Abrir ou criar uma nota..." class="w-full bg-transparent text-sm text-primary placeholder:text-muted" autocomplete="off">
+        <span class="text-[10px] text-muted font-mono-editor flex-shrink-0">ESC</span>
+      </div>
+      <div id="switcher-results" class="max-h-72 overflow-y-auto p-2 space-y-0.5"></div>
+    </div>
+  </div>
+
+  <!-- Modal: Grafo de Conhecimento -->
+  <div id="graph-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 sm:p-8" style="background-color: rgba(0,0,0,0.42);">
+    <div class="floating-panel w-full max-w-4xl h-[75vh] flex flex-col overflow-hidden">
+      <div class="h-12 px-5 flex items-center justify-between hairline-b flex-shrink-0">
+        <span class="text-sm font-medium text-primary">Grafo de conhecimento</span>
+        <div class="flex items-center gap-3">
+          <span class="text-xs text-muted hidden sm:inline">Clique em um nó para abrir a nota</span>
+          <button id="btn-close-graph" class="btn-ghost p-1.5" title="Fechar grafo">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M18 6 6 18M6 6l12 12"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+      <div class="flex-1 relative bg-canvas overflow-hidden">
+        <canvas id="graph-canvas" class="w-full h-full block cursor-pointer"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Diálogo genérico (Criar pasta / Renomear / Confirmar exclusão) -->
+  <div id="dialog-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4" style="background-color: rgba(0,0,0,0.38);">
+    <div class="floating-panel w-full max-w-sm p-5">
+      <h3 id="dialog-title" class="text-sm font-semibold text-primary mb-3"></h3>
+      <p id="dialog-message" class="text-xs text-secondary mb-4 hidden"></p>
+      <input id="dialog-input" type="text" class="input-tonal w-full px-3 py-2 text-sm mb-4 hidden" autocomplete="off">
+      <div class="flex items-center justify-end gap-2">
+        <button id="dialog-cancel" class="btn-ghost px-3 py-1.5 text-xs">Cancelar</button>
+        <button id="dialog-confirm" class="btn-tonal px-3.5 py-1.5 text-xs font-medium">Confirmar</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      const STORAGE_KEY = 'zai_pkm_v1';
+
+      // Dados iniciais para demonstrar o funcionamento do Zai
+      const DEFAULT_STATE = {
+        theme: 'dark',
+        leftOpen: true,
+        rightOpen: true,
+        activeNoteId: 'n1',
+        folders: [
+          { id: 'f1', name: 'Notas', expanded: true }
+        ],
+        notes: [
+          {
+            id: 'n1',
+            folderId: 'f1',
+            title: 'Bem-vindo ao Zai',
+            updatedAt: Date.now(),
+            content: `Zai, escreva pacientemente e leve o tempo que precisar.
+
+Ele funciona sob o princípio de [[Design por Subtração]], inspirado na filosofia do diretor de jogo [Fumito Ueda](https://en.wikipedia.org/wiki/Fumito_Ueda)
+
+## Primeiros passos
+
+- Use \`[[Nome da Nota]]\` para criar conexões entre seus textos.
+- Pressione \`Ctrl+K\` (ou \`Cmd+K\`) para buscar ou criar uma nota instantaneamente.
+- Experimente *itálico*, **negrito**, ~~tachado~~ e \`código inline\`.
+- Abra o grafo para visualizar suas [[Ideias]].
+
+## Lista de hoje
+
+- [ ] Respirar
+- [ ] Pensar
+- [ ] Escrever
+
+---
+
+> "Memento mori."`
+          }
+        ]
+      };
+
+      let state = loadState();
+      let saveTimer = null;
+      let activeLineIndex = -1;
+      let isNavigatingLines = false;
+      let isBulkEdit = false;
+
+      // Pares para auto-fechamento e envolvimento de seleção
+      const AUTO_PAIRS = {
+        '[': ']',
+        '(': ')',
+        '{': '}',
+        '"': '"',
+        "'": "'",
+        '`': '`',
+        '*': '*',
+        '~': '~'
+      };
+
+      // Elementos da interface
+      const elHtml = document.documentElement;
+      const elSidebarLeft = document.getElementById('sidebar-left');
+      const elSidebarRight = document.getElementById('sidebar-right');
+      const elFileTree = document.getElementById('file-tree');
+      const elSidebarSearch = document.getElementById('sidebar-search');
+      const elBreadcrumb = document.getElementById('breadcrumb');
+      const elTitleInput = document.getElementById('note-title-input');
+      const elLiveEditor = document.getElementById('live-editor');
+      const elEditorTail = document.getElementById('editor-tail');
+      const elBacklinksList = document.getElementById('backlinks-list');
+      const elOutlinksList = document.getElementById('outlinks-list');
+      const elOutlineList = document.getElementById('outline-list');
+      const elNoteMeta = document.getElementById('note-meta');
+      const elIconSun = document.getElementById('icon-theme-sun');
+      const elIconMoon = document.getElementById('icon-theme-moon');
+      const elSwitcherModal = document.getElementById('switcher-modal');
+      const elSwitcherInput = document.getElementById('switcher-input');
+      const elSwitcherResults = document.getElementById('switcher-results');
+      const elGraphModal = document.getElementById('graph-modal');
+      const elGraphCanvas = document.getElementById('graph-canvas');
+      const elDialogModal = document.getElementById('dialog-modal');
+      const elDialogTitle = document.getElementById('dialog-title');
+      const elDialogMessage = document.getElementById('dialog-message');
+      const elDialogInput = document.getElementById('dialog-input');
+      const elDialogCancel = document.getElementById('dialog-cancel');
+      const elDialogConfirm = document.getElementById('dialog-confirm');
+
+      function loadState() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) return JSON.parse(raw);
+        } catch (err) {
+          console.error(err);
+        }
+        return JSON.parse(JSON.stringify(DEFAULT_STATE));
+      }
+
+      function persistState() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        } catch (err) {
+          console.error(err);
+        }
+      }
+
+      function scheduleSave() {
+        clearTimeout(saveTimer);
+        saveTimer = setTimeout(persistState, 250);
+      }
+
+      function uid(prefix = 'id') {
+        return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+      }
+
+      function getActiveNote() {
+        return state.notes.find(n => n.id === state.activeNoteId) || null;
+      }
+
+      function findNoteByTitle(title) {
+        const lower = (title || '').trim().toLowerCase();
+        return state.notes.find(n => (n.title || '').trim().toLowerCase() === lower) || null;
+      }
+
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      function extractWikiLinks(content) {
+        const found = [];
+        const regex = /\[\[([^\]]+)\]\]/g;
+        let match;
+        while ((match = regex.exec(content || '')) !== null) {
+          const name = match[1].trim();
+          if (name && !found.some(item => item.toLowerCase() === name.toLowerCase())) {
+            found.push(name);
+          }
+        }
+        return found;
+      }
+
+      function formatInline(text) {
+        let s = escapeHtml(text);
+        const placeholders = [];
+        const save = (html) => {
+          const idx = placeholders.length;
+          placeholders.push(html);
+          return `\x00${idx}\x00`;
+        };
+
+        s = s.replace(/`([^`]+)`/g, (_, code) => save(`<code>${code}</code>`));
+
+        s = s.replace(/\[\[([^\]]+)\]\]/g, (_, target) => {
+          const name = target.trim();
+          const exists = Boolean(findNoteByTitle(name));
+          return save(`<a class="wikilink ${exists ? '' : 'missing'}" data-wikilink="${name}">${name}</a>`);
+        });
+
+        // Links externos Markdown: [texto](https://...)
+        s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, label, url) => {
+          return save(`<a class="extlink" href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`);
+        });
+
+        // URLs diretas: https://...
+        s = s.replace(/(https?:\/\/[^\s<)]+)/g, (url) => {
+          return save(`<a class="extlink" href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>`);
+        });
+
+        s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+        s = s.replace(/~~([^~]+)~~/g, '<del>$1</del>');
+        s = s.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+
+        s = s.replace(/\x00(\d+)\x00/g, (_, i) => placeholders[Number(i)]);
+        return s;
+      }
+
+      // Calcula quais linhas estão dentro de blocos de código cercados por ```
+      function computeCodeBlockFlags(lines) {
+        const flags = [];
+        let inside = false;
+        lines.forEach(line => {
+          if (line.trim().startsWith('```')) {
+            flags.push(inside ? 'fence-end' : 'fence-start');
+            inside = !inside;
+          } else {
+            flags.push(inside ? 'code' : 'normal');
+          }
+        });
+        return flags;
+      }
+
+      function autoResizeTextarea(el) {
+        el.style.height = 'auto';
+        el.style.height = el.scrollHeight + 'px';
+      }
+
+      function createLineViewElement(lineText, lineIndex, codeFlag) {
+        const view = document.createElement('div');
+        view.className = 'lp-line-view';
+
+        if (codeFlag === 'fence-start') {
+          const lang = lineText.trim().slice(3).trim();
+          view.classList.add('lp-code-fence');
+          if (!lang) view.classList.add('empty-label');
+          view.textContent = lang || '';
+          return view;
+        }
+        if (codeFlag === 'fence-end') {
+          view.classList.add('lp-code-fence', 'end');
+          view.textContent = '';
+          return view;
+        }
+        if (codeFlag === 'code') {
+          view.classList.add('lp-code-line');
+          view.textContent = lineText || ' ';
+          return view;
+        }
+
+        if (lineText.trim() === '') {
+          return view;
+        }
+
+        if (/^---+$/.test(lineText.trim())) {
+          view.classList.add('lp-hr');
+          return view;
+        }
+
+        const hMatch = lineText.match(/^(#{1,3})\s+(.*)$/);
+        if (hMatch) {
+          const level = hMatch[1].length;
+          view.classList.add(`lp-h${level}`);
+          view.innerHTML = formatInline(hMatch[2]);
+          return view;
+        }
+
+        if (lineText.startsWith('> ')) {
+          view.classList.add('lp-quote');
+          view.innerHTML = formatInline(lineText.slice(2));
+          return view;
+        }
+
+        const checkMatch = lineText.match(/^(\s*)-\s+\[([ xX])\]\s?(.*)$/);
+        if (checkMatch) {
+          const checked = checkMatch[2].toLowerCase() === 'x';
+          const checkSvg = checked
+            ? `<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>`
+            : '';
+          view.classList.add('lp-check');
+          if (checked) view.classList.add('checked');
+          view.innerHTML =
+            `<span class="lp-check-box" data-check-line="${lineIndex}">${checkSvg}</span>` +
+            `<span class="lp-check-text flex-1">${formatInline(checkMatch[3])}</span>`;
+          return view;
+        }
+
+        const bulletMatch = lineText.match(/^(\s*)[-*]\s+(.*)$/);
+        if (bulletMatch) {
+          view.classList.add('lp-bullet');
+          view.innerHTML = `<span class="lp-bullet-dot"></span><span class="flex-1">${formatInline(bulletMatch[2])}</span>`;
+          return view;
+        }
+
+        view.innerHTML = formatInline(lineText);
+        return view;
+      }
+
+      // Renderiza todas as linhas no editor Live Preview
+      function renderLiveEditor(focusIndex = -1, cursorPos = null, bulkSelection = null) {
+        const note = getActiveNote();
+        elLiveEditor.innerHTML = '';
+        if (!note) return;
+
+        // Modo de edição em bloco (acionado por Ctrl+A ou seleção com o mouse)
+        if (isBulkEdit) {
+          const bulk = document.createElement('textarea');
+          bulk.className = 'lp-line-input';
+          bulk.style.minHeight = '55vh';
+          bulk.value = note.content || '';
+          bulk.spellcheck = false;
+
+          bulk.addEventListener('input', () => {
+            const current = getActiveNote();
+            if (!current) return;
+            current.content = bulk.value;
+            current.updatedAt = Date.now();
+            autoResizeTextarea(bulk);
+            renderRightPanel(current);
+            scheduleSave();
+          });
+
+          bulk.addEventListener('keydown', (e) => {
+            if (handleAutoPairKeydown(e, bulk, () => {
+              const current = getActiveNote();
+              if (!current) return;
+              current.content = bulk.value;
+              current.updatedAt = Date.now();
+              autoResizeTextarea(bulk);
+              renderRightPanel(current);
+              scheduleSave();
+            })) {
+              return;
+            }
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              isBulkEdit = false;
+              activeLineIndex = -1;
+              renderLiveEditor(-1);
+            }
+          });
+
+          bulk.addEventListener('blur', () => {
+            setTimeout(() => {
+              if (isBulkEdit) {
+                isBulkEdit = false;
+                activeLineIndex = -1;
+                renderLiveEditor(-1);
+              }
+            }, 30);
+          });
+
+          // Ao clicar dentro do bloco sem selecionar texto, sai do modo bloco
+          // e volta ao Live Preview focado exatamente na linha clicada
+          bulk.addEventListener('mouseup', () => {
+            setTimeout(() => {
+              if (!isBulkEdit) return;
+              if (bulk.selectionStart !== bulk.selectionEnd) return;
+              const pos = bulk.selectionStart;
+              const before = bulk.value.slice(0, pos);
+              const lineIdx = before.split('\n').length - 1;
+              const lastNewline = before.lastIndexOf('\n');
+              const col = lastNewline === -1 ? pos : pos - lastNewline - 1;
+              isBulkEdit = false;
+              focusLine(lineIdx, col);
+            }, 0);
+          });
+
+          elLiveEditor.appendChild(bulk);
+          autoResizeTextarea(bulk);
+          setTimeout(() => {
+            bulk.focus();
+            if (bulkSelection === 'all') {
+              bulk.select();
+            } else if (bulkSelection && typeof bulkSelection.start === 'number') {
+              bulk.setSelectionRange(bulkSelection.start, bulkSelection.end);
+            }
+          }, 0);
+          return;
+        }
+
+        const lines = (note.content || '').split('\n');
+        const codeFlags = computeCodeBlockFlags(lines);
+
+        lines.forEach((lineText, idx) => {
+          const row = document.createElement('div');
+          row.className = 'lp-line';
+          row.dataset.index = idx;
+
+          if (idx === focusIndex) {
+            const textarea = document.createElement('textarea');
+            textarea.className = 'lp-line-input';
+            textarea.rows = 1;
+            textarea.value = lineText;
+            textarea.spellcheck = false;
+            textarea.placeholder = lines.length === 1 && lineText === '' ? 'Comece a escrever...' : '';
+
+            textarea.addEventListener('input', () => {
+              const current = getActiveNote();
+              if (!current) return;
+              const arr = current.content.split('\n');
+              arr[idx] = textarea.value;
+              current.content = arr.join('\n');
+              current.updatedAt = Date.now();
+              autoResizeTextarea(textarea);
+              renderRightPanel(current);
+              scheduleSave();
+            });
+
+            textarea.addEventListener('keydown', (e) => handleLineKeydown(e, idx, textarea));
+
+            textarea.addEventListener('blur', () => {
+              if (isNavigatingLines) return;
+              setTimeout(() => {
+                if (activeLineIndex === idx && !isNavigatingLines) {
+                  activeLineIndex = -1;
+                  renderLiveEditor(-1);
+                }
+              }, 30);
+            });
+
+            row.appendChild(textarea);
+            elLiveEditor.appendChild(row);
+            autoResizeTextarea(textarea);
+
+            setTimeout(() => {
+              textarea.focus();
+              if (cursorPos === 'end') {
+                const len = textarea.value.length;
+                textarea.setSelectionRange(len, len);
+              } else if (cursorPos === 'start') {
+                textarea.setSelectionRange(0, 0);
+              } else if (typeof cursorPos === 'number') {
+                const pos = Math.min(cursorPos, textarea.value.length);
+                textarea.setSelectionRange(pos, pos);
+              }
+            }, 0);
+          } else {
+            const view = createLineViewElement(lineText, idx, codeFlags[idx]);
+            row.appendChild(view);
+
+            row.addEventListener('click', (e) => {
+              // Se o usuário acabou de arrastar o mouse para selecionar texto, não troca a linha para input
+              const sel = window.getSelection();
+              if (sel && !sel.isCollapsed) return;
+
+              const extLink = e.target.closest('.extlink');
+              if (extLink) {
+                e.stopPropagation();
+                return;
+              }
+
+              const link = e.target.closest('.wikilink');
+              if (link) {
+                e.preventDefault();
+                e.stopPropagation();
+                const target = link.dataset.wikilink;
+                if (target) openOrCreateNoteByTitle(target);
+                return;
+              }
+
+              const checkBox = e.target.closest('.lp-check-box');
+              if (checkBox) {
+                e.preventDefault();
+                e.stopPropagation();
+                toggleChecklistLine(idx);
+                return;
+              }
+
+              focusLine(idx, 'end');
+            });
+
+            elLiveEditor.appendChild(row);
+          }
+        });
+      }
+
+      function focusLine(idx, cursorPos = 'end') {
+        const note = getActiveNote();
+        if (!note) return;
+        const lines = note.content.split('\n');
+        const clamped = Math.max(0, Math.min(idx, lines.length - 1));
+        isNavigatingLines = true;
+        activeLineIndex = clamped;
+        renderLiveEditor(clamped, cursorPos);
+        setTimeout(() => { isNavigatingLines = false; }, 50);
+      }
+
+      function toggleChecklistLine(idx) {
+        const note = getActiveNote();
+        if (!note) return;
+        const lines = note.content.split('\n');
+        if (!lines[idx]) return;
+        if (/^(\s*)-\s+\[ \]/.test(lines[idx])) {
+          lines[idx] = lines[idx].replace(/^(\s*)-\s+\[ \]/, '$1- [x]');
+        } else if (/^(\s*)-\s+\[[xX]\]/.test(lines[idx])) {
+          lines[idx] = lines[idx].replace(/^(\s*)-\s+\[[xX]\]/, '$1- [ ]');
+        }
+        note.content = lines.join('\n');
+        note.updatedAt = Date.now();
+        scheduleSave();
+        renderLiveEditor(activeLineIndex);
+      }
+
+      // Envolve texto selecionado, auto-fecha pares e apaga par vazio com Backspace
+      function handleAutoPairKeydown(e, textarea, onSync) {
+        if (e.ctrlKey || e.metaKey || e.altKey) return false;
+
+        const start = textarea.selectionStart;
+        const end = textarea.selectionEnd;
+        const val = textarea.value;
+        const hasSelection = start !== end;
+
+        // Auto-fechamento ou envolvimento de seleção
+        if (AUTO_PAIRS[e.key]) {
+          const close = AUTO_PAIRS[e.key];
+          if (hasSelection) {
+            e.preventDefault();
+            const selected = val.slice(start, end);
+            textarea.value = val.slice(0, start) + e.key + selected + close + val.slice(end);
+            textarea.setSelectionRange(start + 1, end + 1);
+            onSync();
+            return true;
+          }
+          // Evita duplicar se já estiver logo antes do mesmo fechamento
+          if ((e.key === close) && val[start] === close) {
+            return false;
+          }
+          e.preventDefault();
+          textarea.value = val.slice(0, start) + e.key + close + val.slice(end);
+          textarea.setSelectionRange(start + 1, start + 1);
+          onSync();
+          return true;
+        }
+
+        // Backspace entre um par recém-criado apaga ambos
+        if (e.key === 'Backspace' && !hasSelection && start > 0) {
+          const prevChar = val[start - 1];
+          const nextChar = val[start];
+          if (AUTO_PAIRS[prevChar] && AUTO_PAIRS[prevChar] === nextChar) {
+            e.preventDefault();
+            textarea.value = val.slice(0, start - 1) + val.slice(start + 1);
+            textarea.setSelectionRange(start - 1, start - 1);
+            onSync();
+            return true;
+          }
+        }
+
+        return false;
+      }
+
+      function handleLineKeydown(e, idx, textarea) {
+        const note = getActiveNote();
+        if (!note) return;
+
+        // Ctrl+A / Cmd+A: abre edição em bloco para selecionar ou apagar tudo de vez
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
+          e.preventDefault();
+          isBulkEdit = true;
+          renderLiveEditor(-1, null, 'all');
+          return;
+        }
+
+        const syncLine = () => {
+          const arr = note.content.split('\n');
+          arr[idx] = textarea.value;
+          note.content = arr.join('\n');
+          note.updatedAt = Date.now();
+          autoResizeTextarea(textarea);
+          renderRightPanel(note);
+          scheduleSave();
+        };
+
+        if (handleAutoPairKeydown(e, textarea, syncLine)) {
+          return;
+        }
+
+        if (e.key === 'Tab') {
+          e.preventDefault();
+          const start = textarea.selectionStart;
+          const end = textarea.selectionEnd;
+          textarea.value = textarea.value.slice(0, start) + '  ' + textarea.value.slice(end);
+          textarea.selectionStart = textarea.selectionEnd = start + 2;
+          const arr = note.content.split('\n');
+          arr[idx] = textarea.value;
+          note.content = arr.join('\n');
+          scheduleSave();
+          return;
+        }
+
+        if (e.key === 'Enter' && !e.shiftKey) {
+          e.preventDefault();
+          const arr = note.content.split('\n');
+          const line = textarea.value;
+          const pos = textarea.selectionStart;
+          const before = line.slice(0, pos);
+          const after = line.slice(pos);
+
+          // Se a linha é apenas o prefixo vazio de lista/checklist, limpa a linha
+          if (/^\s*-\s+\[[ xX]\]\s*$/.test(line) || /^\s*[-*]\s*$/.test(line)) {
+            arr[idx] = '';
+            note.content = arr.join('\n');
+            scheduleSave();
+            focusLine(idx, 'start');
+            return;
+          }
+
+          let nextPrefix = '';
+          const checkMatch = before.match(/^(\s*-\s+)\[[ xX]\]\s/);
+          const bulletMatch = before.match(/^(\s*[-*]\s+)/);
+          if (checkMatch) nextPrefix = `${checkMatch[1]}[ ] `;
+          else if (bulletMatch) nextPrefix = bulletMatch[1];
+
+          arr[idx] = before;
+          arr.splice(idx + 1, 0, nextPrefix + after);
+          note.content = arr.join('\n');
+          note.updatedAt = Date.now();
+          scheduleSave();
+          renderRightPanel(note);
+          focusLine(idx + 1, nextPrefix.length);
+          return;
+        }
+
+        if (e.key === 'Backspace' && textarea.selectionStart === 0 && textarea.selectionEnd === 0 && idx > 0) {
+          e.preventDefault();
+          const arr = note.content.split('\n');
+          const prevLen = arr[idx - 1].length;
+          arr[idx - 1] = arr[idx - 1] + arr[idx];
+          arr.splice(idx, 1);
+          note.content = arr.join('\n');
+          note.updatedAt = Date.now();
+          scheduleSave();
+          renderRightPanel(note);
+          focusLine(idx - 1, prevLen);
+          return;
+        }
+
+        if (e.key === 'ArrowUp' && idx > 0) {
+          e.preventDefault();
+          focusLine(idx - 1, textarea.selectionStart);
+          return;
+        }
+
+        if (e.key === 'ArrowDown') {
+          const arr = note.content.split('\n');
+          if (idx < arr.length - 1) {
+            e.preventDefault();
+            focusLine(idx + 1, textarea.selectionStart);
+          }
+          return;
+        }
+
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          activeLineIndex = -1;
+          renderLiveEditor(-1);
+        }
+      }
+
+      // Tema
+      function applyTheme() {
+        const isDark = state.theme === 'dark';
+        elHtml.classList.toggle('dark', isDark);
+        elIconSun.classList.toggle('hidden', !isDark);
+        elIconMoon.classList.toggle('hidden', isDark);
+      }
+
+      // Painéis laterais
+      function applySidebars() {
+        elSidebarLeft.style.width = state.leftOpen ? '16rem' : '0';
+        elSidebarLeft.style.opacity = state.leftOpen ? '1' : '0';
+
+        elSidebarRight.style.width = state.rightOpen ? '16rem' : '0';
+        elSidebarRight.style.opacity = state.rightOpen ? '1' : '0';
+      }
+
+      // Renderiza árvore de arquivos
+      function renderFileTree() {
+        const filter = elSidebarSearch.value.trim().toLowerCase();
+        elFileTree.innerHTML = '';
+
+        state.folders.forEach(folder => {
+          const folderNotes = state.notes.filter(n =>
+            n.folderId === folder.id &&
+            (!filter || n.title.toLowerCase().includes(filter) || n.content.toLowerCase().includes(filter))
+          );
+
+          if (filter && folderNotes.length === 0) return;
+
+          const folderRow = document.createElement('div');
+          folderRow.className = 'nav-item flex items-center justify-between px-2 py-1.5 text-secondary';
+          folderRow.innerHTML = `
+            <div class="flex items-center gap-1.5 min-w-0 flex-1">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0 transition-transform ${folder.expanded ? 'rotate-90' : ''}">
+                <path d="m9 18 6-6-6-6"/>
+              </svg>
+              <span class="truncate font-medium text-xs">${escapeHtml(folder.name)}</span>
+            </div>
+            <div class="item-actions flex items-center gap-0.5">
+              <button class="btn-ghost p-1" data-action="add-note-in" data-id="${folder.id}" title="Nova nota nesta pasta">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
+              </button>
+              <button class="btn-ghost p-1" data-action="rename-folder" data-id="${folder.id}" title="Renomear pasta">
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+              </button>
+            </div>
+          `;
+          folderRow.addEventListener('click', (e) => {
+            if (e.target.closest('button')) return;
+            folder.expanded = !folder.expanded;
+            persistState();
+            renderFileTree();
+          });
+          elFileTree.appendChild(folderRow);
+
+          if (folder.expanded || filter) {
+            const notesContainer = document.createElement('div');
+            notesContainer.className = 'pl-3 space-y-0.5 mt-0.5';
+            folderNotes.forEach(note => notesContainer.appendChild(createNoteRow(note)));
+            elFileTree.appendChild(notesContainer);
+          }
+        });
+
+        // Notas sem pasta
+        const looseNotes = state.notes.filter(n =>
+          !n.folderId &&
+          (!filter || n.title.toLowerCase().includes(filter) || n.content.toLowerCase().includes(filter))
+        );
+        looseNotes.forEach(note => elFileTree.appendChild(createNoteRow(note)));
+      }
+
+      function createNoteRow(note) {
+        const isActive = note.id === state.activeNoteId;
+        const row = document.createElement('div');
+        row.className = `nav-item flex items-center justify-between px-2 py-1.5 ${isActive ? 'active' : 'text-secondary'}`;
+        row.innerHTML = `
+          <div class="flex items-center gap-2 min-w-0 flex-1">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0 text-muted">
+              <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/>
+            </svg>
+            <span class="truncate">${escapeHtml(note.title || 'Sem título')}</span>
+          </div>
+          <div class="item-actions flex items-center">
+            <button class="btn-ghost p-1" data-action="delete-note" data-id="${note.id}" title="Excluir nota">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg>
+            </button>
+          </div>
+        `;
+        row.addEventListener('click', (e) => {
+          if (e.target.closest('button')) return;
+          openNote(note.id);
+        });
+        return row;
+      }
+
+      // Renderiza nota ativa no Live Preview e painel direito
+      function renderActiveNote() {
+        const note = getActiveNote();
+        if (!note) {
+          elBreadcrumb.textContent = '';
+          elTitleInput.value = '';
+          elLiveEditor.innerHTML = '';
+          return;
+        }
+
+        const folder = state.folders.find(f => f.id === note.folderId);
+        elBreadcrumb.textContent = folder ? `${folder.name} / ${note.title || 'Sem título'}` : (note.title || 'Sem título');
+
+        if (document.activeElement !== elTitleInput) {
+          elTitleInput.value = note.title;
+        }
+
+        activeLineIndex = -1;
+        renderLiveEditor(-1);
+        renderRightPanel(note);
+      }
+
+      function renderRightPanel(note) {
+        // Backlinks
+        const titleLower = (note.title || '').trim().toLowerCase();
+        const backlinks = state.notes.filter(other => {
+          if (other.id === note.id) return false;
+          const links = extractWikiLinks(other.content);
+          return links.some(l => l.toLowerCase() === titleLower);
+        });
+
+        elBacklinksList.innerHTML = '';
+        if (backlinks.length === 0) {
+          elBacklinksList.innerHTML = `<div class="px-1 text-xs text-muted">Nenhuma menção ainda.</div>`;
+        } else {
+          backlinks.forEach(bl => {
+            const btn = document.createElement('button');
+            btn.className = 'nav-item w-full text-left px-2 py-1.5 text-secondary hover:text-primary truncate';
+            btn.textContent = bl.title || 'Sem título';
+            btn.addEventListener('click', () => openNote(bl.id));
+            elBacklinksList.appendChild(btn);
+          });
+        }
+
+        // Links de saída
+        const outlinks = extractWikiLinks(note.content);
+        elOutlinksList.innerHTML = '';
+        if (outlinks.length === 0) {
+          elOutlinksList.innerHTML = `<div class="px-1 text-xs text-muted">Nenhum link nesta nota.</div>`;
+        } else {
+          outlinks.forEach(name => {
+            const target = findNoteByTitle(name);
+            const btn = document.createElement('button');
+            btn.className = `nav-item w-full text-left px-2 py-1.5 truncate ${target ? 'text-secondary' : 'text-muted italic'}`;
+            btn.textContent = name;
+            btn.addEventListener('click', () => openOrCreateNoteByTitle(name));
+            elOutlinksList.appendChild(btn);
+          });
+        }
+
+        // Estrutura (Headings)
+        elOutlineList.innerHTML = '';
+        const headings = [];
+        note.content.split('\n').forEach((line, idx) => {
+          const m = line.match(/^(#{1,3})\s+(.+)$/);
+          if (m) headings.push({ level: m[1].length, text: m[2].trim(), idx });
+        });
+        if (headings.length === 0) {
+          elOutlineList.innerHTML = `<div class="px-1 text-xs text-muted">Sem subtítulos.</div>`;
+        } else {
+          headings.forEach(h => {
+            const btn = document.createElement('button');
+            btn.className = 'nav-item w-full text-left px-2 py-1 text-secondary truncate';
+            btn.style.paddingLeft = `${(h.level - 1) * 10 + 8}px`;
+            btn.textContent = h.text;
+            btn.addEventListener('click', () => {
+              const targetEl = elLiveEditor.querySelector(`.lp-line[data-index="${h.idx}"]`);
+              if (targetEl) targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            });
+            elOutlineList.appendChild(btn);
+          });
+        }
+
+        // Metadados
+        const words = (note.content || '').trim() ? note.content.trim().split(/\s+/).length : 0;
+        const chars = (note.content || '').length;
+        elNoteMeta.innerHTML = `<div>${words} palavras · ${chars} caracteres</div>`;
+      }
+
+      function openNote(id) {
+        if (!state.notes.some(n => n.id === id)) return;
+        state.activeNoteId = id;
+        persistState();
+        renderFileTree();
+        renderActiveNote();
+      }
+
+      function createNote(title = 'Nova nota', folderId = null, content = '') {
+        const defaultFolder = folderId || (state.folders[0] ? state.folders[0].id : null);
+        const note = {
+          id: uid('n'),
+          folderId: defaultFolder,
+          title,
+          content,
+          updatedAt: Date.now()
+        };
+        state.notes.unshift(note);
+        state.activeNoteId = note.id;
+        persistState();
+        renderFileTree();
+        renderActiveNote();
+        return note;
+      }
+
+      function openOrCreateNoteByTitle(title) {
+        const existing = findNoteByTitle(title);
+        if (existing) {
+          openNote(existing.id);
+        } else {
+          createNote(title.trim(), null, '');
+        }
+      }
+
+      // Diálogo customizado (sem alert/confirm/prompt)
+      let dialogCallback = null;
+      function showDialog({ title, message = '', input = false, defaultValue = '', confirmText = 'Confirmar', onConfirm }) {
+        elDialogTitle.textContent = title;
+        elDialogMessage.textContent = message;
+        elDialogMessage.classList.toggle('hidden', !message);
+        elDialogInput.classList.toggle('hidden', !input);
+        elDialogInput.value = defaultValue;
+        elDialogConfirm.textContent = confirmText;
+        dialogCallback = onConfirm;
+        elDialogModal.classList.remove('hidden');
+        elDialogModal.classList.add('flex');
+        if (input) {
+          setTimeout(() => { elDialogInput.focus(); elDialogInput.select(); }, 20);
+        }
+      }
+
+      function closeDialog() {
+        elDialogModal.classList.add('hidden');
+        elDialogModal.classList.remove('flex');
+        dialogCallback = null;
+      }
+
+      elDialogCancel.addEventListener('click', closeDialog);
+      elDialogConfirm.addEventListener('click', () => {
+        if (dialogCallback) dialogCallback(elDialogInput.value);
+        closeDialog();
+      });
+      elDialogInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          if (dialogCallback) dialogCallback(elDialogInput.value);
+          closeDialog();
+        } else if (e.key === 'Escape') {
+          closeDialog();
+        }
+      });
+
+      // Delegação de ações na árvore de arquivos
+      elFileTree.addEventListener('click', (e) => {
+        const btn = e.target.closest('button[data-action]');
+        if (!btn) return;
+        e.stopPropagation();
+        const action = btn.dataset.action;
+        const id = btn.dataset.id;
+
+        if (action === 'add-note-in') {
+          const note = createNote('Nova nota', id, '');
+          elTitleInput.focus();
+          elTitleInput.select();
+        } else if (action === 'rename-folder') {
+          const folder = state.folders.find(f => f.id === id);
+          if (!folder) return;
+          showDialog({
+            title: 'Renomear pasta',
+            input: true,
+            defaultValue: folder.name,
+            confirmText: 'Salvar',
+            onConfirm: (val) => {
+              if (val.trim()) {
+                folder.name = val.trim();
+                persistState();
+                renderFileTree();
+                renderActiveNote();
+              }
+            }
+          });
+        } else if (action === 'delete-note') {
+          const note = state.notes.find(n => n.id === id);
+          if (!note) return;
+          showDialog({
+            title: 'Excluir nota',
+            message: `Tem certeza que deseja excluir "${note.title || 'Sem título'}"?`,
+            confirmText: 'Excluir',
+            onConfirm: () => {
+              state.notes = state.notes.filter(n => n.id !== id);
+              if (state.activeNoteId === id) {
+                state.activeNoteId = state.notes[0] ? state.notes[0].id : null;
+              }
+              persistState();
+              renderFileTree();
+              renderActiveNote();
+            }
+          });
+        }
+      });
+
+      // Eventos do editor
+      elTitleInput.addEventListener('input', () => {
+        const note = getActiveNote();
+        if (!note) return;
+        note.title = elTitleInput.value;
+        note.updatedAt = Date.now();
+        const folder = state.folders.find(f => f.id === note.folderId);
+        elBreadcrumb.textContent = folder ? `${folder.name} / ${note.title || 'Sem título'}` : (note.title || 'Sem título');
+        renderFileTree();
+        renderRightPanel(note);
+        scheduleSave();
+      });
+
+      elTitleInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === 'ArrowDown') {
+          e.preventDefault();
+          focusLine(0, 'start');
+        }
+      });
+
+      elEditorTail.addEventListener('click', () => {
+        const note = getActiveNote();
+        if (!note) return;
+        const lines = note.content.split('\n');
+        focusLine(lines.length - 1, 'end');
+      });
+
+      // Ao terminar de selecionar texto com o mouse, entra automaticamente em modo edição
+      // mantendo a seleção livre para continuar selecionando em modo bloco se atravessar linhas
+      elLiveEditor.addEventListener('mouseup', () => {
+        if (isBulkEdit) return;
+        const sel = window.getSelection();
+        if (!sel || sel.isCollapsed || sel.rangeCount === 0) return;
+        const range = sel.getRangeAt(0);
+        if (!elLiveEditor.contains(range.commonAncestorContainer)) return;
+
+        const selectedText = sel.toString();
+        const note = getActiveNote();
+        if (!note || !selectedText) return;
+
+        const full = note.content || '';
+        const idx = full.indexOf(selectedText);
+
+        sel.removeAllRanges();
+        isBulkEdit = true;
+        renderLiveEditor(
+          -1,
+          null,
+          idx !== -1 ? { start: idx, end: idx + selectedText.length } : null
+        );
+      });
+
+      // Botões da interface
+      document.getElementById('btn-new-note').addEventListener('click', () => {
+        createNote('Nova nota', null, '');
+        elTitleInput.focus();
+        elTitleInput.select();
+      });
+
+      document.getElementById('btn-new-folder').addEventListener('click', () => {
+        showDialog({
+          title: 'Nova pasta',
+          input: true,
+          defaultValue: 'Nova pasta',
+          confirmText: 'Criar',
+          onConfirm: (val) => {
+            if (val.trim()) {
+              state.folders.push({ id: uid('f'), name: val.trim(), expanded: true });
+              persistState();
+              renderFileTree();
+            }
+          }
+        });
+      });
+
+      document.getElementById('btn-toggle-left').addEventListener('click', () => {
+        state.leftOpen = !state.leftOpen;
+        applySidebars();
+        persistState();
+      });
+
+      document.getElementById('btn-toggle-right').addEventListener('click', () => {
+        state.rightOpen = !state.rightOpen;
+        applySidebars();
+        persistState();
+      });
+
+      document.getElementById('btn-toggle-theme').addEventListener('click', () => {
+        state.theme = state.theme === 'dark' ? 'light' : 'dark';
+        applyTheme();
+        persistState();
+      });
+
+      elSidebarSearch.addEventListener('input', renderFileTree);
+
+      // Quick Switcher (Ctrl+K)
+      function openSwitcher() {
+        elSwitcherModal.classList.remove('hidden');
+        elSwitcherModal.classList.add('flex');
+        elSwitcherInput.value = '';
+        renderSwitcherResults();
+        setTimeout(() => elSwitcherInput.focus(), 20);
+      }
+
+      function closeSwitcher() {
+        elSwitcherModal.classList.add('hidden');
+        elSwitcherModal.classList.remove('flex');
+      }
+
+      function renderSwitcherResults() {
+        const q = elSwitcherInput.value.trim();
+        const ql = q.toLowerCase();
+        const matches = state.notes.filter(n =>
+          !ql || n.title.toLowerCase().includes(ql) || n.content.toLowerCase().includes(ql)
+        );
+
+        elSwitcherResults.innerHTML = '';
+        matches.forEach(note => {
+          const btn = document.createElement('button');
+          btn.className = 'nav-item w-full text-left px-3 py-2 flex items-center justify-between text-sm text-primary';
+          btn.innerHTML = `<span class="truncate">${escapeHtml(note.title || 'Sem título')}</span><span class="text-xs text-muted">Abrir</span>`;
+          btn.addEventListener('click', () => {
+            openNote(note.id);
+            closeSwitcher();
+          });
+          elSwitcherResults.appendChild(btn);
+        });
+
+        if (q && !findNoteByTitle(q)) {
+          const createBtn = document.createElement('button');
+          createBtn.className = 'nav-item w-full text-left px-3 py-2 flex items-center justify-between text-sm text-secondary';
+          createBtn.innerHTML = `<span>Criar nota "${escapeHtml(q)}"</span><span class="text-xs text-muted">Enter</span>`;
+          createBtn.addEventListener('click', () => {
+            createNote(q, null, '');
+            closeSwitcher();
+          });
+          elSwitcherResults.appendChild(createBtn);
+        }
+      }
+
+      document.getElementById('btn-open-switcher').addEventListener('click', openSwitcher);
+      elSwitcherInput.addEventListener('input', renderSwitcherResults);
+      elSwitcherInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') closeSwitcher();
+        if (e.key === 'Enter') {
+          const first = elSwitcherResults.querySelector('button');
+          if (first) first.click();
+        }
+      });
+      elSwitcherModal.addEventListener('click', (e) => {
+        if (e.target === elSwitcherModal) closeSwitcher();
+      });
+
+      // Grafo de conhecimento minimalista (Canvas)
+      let graphNodes = [];
+      let graphEdges = [];
+      let graphAnimId = null;
+
+      function openGraph() {
+        elGraphModal.classList.remove('hidden');
+        elGraphModal.classList.add('flex');
+        initGraphData();
+        drawGraphLoop();
+      }
+
+      function closeGraph() {
+        elGraphModal.classList.add('hidden');
+        elGraphModal.classList.remove('flex');
+        if (graphAnimId) cancelAnimationFrame(graphAnimId);
+      }
+
+      function initGraphData() {
+        const rect = elGraphCanvas.parentElement.getBoundingClientRect();
+        const w = rect.width || 600;
+        const h = rect.height || 400;
+        elGraphCanvas.width = w * window.devicePixelRatio;
+        elGraphCanvas.height = h * window.devicePixelRatio;
+
+        const cx = w / 2;
+        const cy = h / 2;
+        const radius = Math.min(w, h) * 0.28;
+
+        graphNodes = state.notes.map((n, i) => {
+          const angle = (i / Math.max(1, state.notes.length)) * Math.PI * 2;
+          return {
+            id: n.id,
+            title: n.title || 'Sem título',
+            x: cx + Math.cos(angle) * radius,
+            y: cy + Math.sin(angle) * radius,
+            vx: 0,
+            vy: 0
+          };
+        });
+
+        graphEdges = [];
+        state.notes.forEach(n => {
+          const links = extractWikiLinks(n.content);
+          links.forEach(targetName => {
+            const target = findNoteByTitle(targetName);
+            if (target && target.id !== n.id) {
+              graphEdges.push({ source: n.id, target: target.id });
+            }
+          });
+        });
+      }
+
+      function drawGraphLoop() {
+        const ctx = elGraphCanvas.getContext('2d');
+        const dpr = window.devicePixelRatio || 1;
+        const w = elGraphCanvas.width / dpr;
+        const h = elGraphCanvas.height / dpr;
+        const isDark = state.theme === 'dark';
+
+        ctx.save();
+        ctx.scale(dpr, dpr);
+        ctx.clearRect(0, 0, w, h);
+
+        // Simulação simples de forças
+        for (let i = 0; i < graphNodes.length; i++) {
+          const a = graphNodes[i];
+          // Atração suave ao centro
+          a.vx += (w / 2 - a.x) * 0.002;
+          a.vy += (h / 2 - a.y) * 0.002;
+          for (let j = i + 1; j < graphNodes.length; j++) {
+            const b = graphNodes[j];
+            const dx = b.x - a.x;
+            const dy = b.y - a.y;
+            const dist = Math.sqrt(dx * dx + dy * dy) || 1;
+            const repulse = 1400 / (dist * dist);
+            const fx = (dx / dist) * repulse;
+            const fy = (dy / dist) * repulse;
+            a.vx -= fx;
+            a.vy -= fy;
+            b.vx += fx;
+            b.vy += fy;
+          }
+        }
+
+        graphEdges.forEach(edge => {
+          const s = graphNodes.find(n => n.id === edge.source);
+          const t = graphNodes.find(n => n.id === edge.target);
+          if (!s || !t) return;
+          const dx = t.x - s.x;
+          const dy = t.y - s.y;
+          const dist = Math.sqrt(dx * dx + dy * dy) || 1;
+          const pull = (dist - 120) * 0.004;
+          const fx = (dx / dist) * pull;
+          const fy = (dy / dist) * pull;
+          s.vx += fx;
+          s.vy += fy;
+          t.vx -= fx;
+          t.vy -= fy;
+        });
+
+        graphNodes.forEach(n => {
+          n.vx *= 0.88;
+          n.vy *= 0.88;
+          n.x += n.vx;
+          n.y += n.vy;
+        });
+
+        // Arestas
+        ctx.strokeStyle = isDark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.12)';
+        ctx.lineWidth = 1;
+        graphEdges.forEach(edge => {
+          const s = graphNodes.find(n => n.id === edge.source);
+          const t = graphNodes.find(n => n.id === edge.target);
+          if (!s || !t) return;
+          ctx.beginPath();
+          ctx.moveTo(s.x, s.y);
+          ctx.lineTo(t.x, t.y);
+          ctx.stroke();
+        });
+
+        // Nós e rótulos
+        ctx.font = '12px Inter, sans-serif';
+        ctx.textAlign = 'center';
+        graphNodes.forEach(n => {
+          const isActive = n.id === state.activeNoteId;
+          ctx.beginPath();
+          ctx.arc(n.x, n.y, isActive ? 7 : 5, 0, Math.PI * 2);
+          ctx.fillStyle = isActive
+            ? (isDark ? '#e4e4e0' : '#1f1f1f')
+            : (isDark ? '#6e6e6a' : '#8c8c88');
+          ctx.fill();
+
+          ctx.fillStyle = isDark ? '#b8b8b4' : '#4a4a47';
+          ctx.fillText(n.title, n.x, n.y + 20);
+        });
+
+        ctx.restore();
+        graphAnimId = requestAnimationFrame(drawGraphLoop);
+      }
+
+      elGraphCanvas.addEventListener('click', (e) => {
+        const rect = elGraphCanvas.getBoundingClientRect();
+        const x = e.clientX - rect.left;
+        const y = e.clientY - rect.top;
+        const hit = graphNodes.find(n => Math.hypot(n.x - x, n.y - y) < 18);
+        if (hit) {
+          openNote(hit.id);
+          closeGraph();
+        }
+      });
+
+      document.getElementById('btn-open-graph').addEventListener('click', openGraph);
+      document.getElementById('btn-close-graph').addEventListener('click', closeGraph);
+      elGraphModal.addEventListener('click', (e) => {
+        if (e.target === elGraphModal) closeGraph();
+      });
+
+      // Atalhos globais de teclado
+      document.addEventListener('keydown', (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+          e.preventDefault();
+          openSwitcher();
+          return;
+        }
+
+        if (e.key === 'Escape') {
+          closeSwitcher();
+          closeGraph();
+          closeDialog();
+          return;
+        }
+
+        const activeEl = document.activeElement;
+        const isOtherInput = activeEl && (
+          activeEl.tagName === 'INPUT' ||
+          activeEl.tagName === 'TEXTAREA' ||
+          activeEl.isContentEditable
+        );
+        const isModalOpen =
+          !elSwitcherModal.classList.contains('hidden') ||
+          !elGraphModal.classList.contains('hidden') ||
+          !elDialogModal.classList.contains('hidden');
+
+        if (isOtherInput || isModalOpen || !getActiveNote()) return;
+
+        // Ctrl+A / Cmd+A: abre edição em bloco já com tudo selecionado
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
+          e.preventDefault();
+          isBulkEdit = true;
+          renderLiveEditor(-1, null, 'all');
+          return;
+        }
+
+        // Seleção feita com o mouse no Live Preview -> entra em edição em bloco
+        const sel = window.getSelection();
+        if (sel && !sel.isCollapsed && sel.rangeCount > 0) {
+          const range = sel.getRangeAt(0);
+          if (elLiveEditor.contains(range.commonAncestorContainer)) {
+            const isDelete = e.key === 'Backspace' || e.key === 'Delete';
+            const isPair = Boolean(AUTO_PAIRS[e.key]);
+            const isChar = e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey;
+
+            if (isDelete || isPair || isChar) {
+              const selectedText = sel.toString();
+              const note = getActiveNote();
+              const full = note.content || '';
+              const idx = full.indexOf(selectedText);
+
+              e.preventDefault();
+              sel.removeAllRanges();
+              isBulkEdit = true;
+              renderLiveEditor(
+                -1,
+                null,
+                idx !== -1 ? { start: idx, end: idx + selectedText.length } : null
+              );
+
+              setTimeout(() => {
+                const bulk = elLiveEditor.querySelector('textarea');
+                if (!bulk) return;
+                if (idx !== -1) {
+                  bulk.setSelectionRange(idx, idx + selectedText.length);
+                  if (isDelete) {
+                    bulk.value = full.slice(0, idx) + full.slice(idx + selectedText.length);
+                    bulk.setSelectionRange(idx, idx);
+                  } else if (isPair) {
+                    const close = AUTO_PAIRS[e.key];
+                    bulk.value = full.slice(0, idx) + e.key + selectedText + close + full.slice(idx + selectedText.length);
+                    bulk.setSelectionRange(idx + 1, idx + 1 + selectedText.length);
+                  } else if (isChar) {
+                    bulk.value = full.slice(0, idx) + e.key + full.slice(idx + selectedText.length);
+                    bulk.setSelectionRange(idx + 1, idx + 1);
+                  }
+                  note.content = bulk.value;
+                  note.updatedAt = Date.now();
+                  autoResizeTextarea(bulk);
+                  renderRightPanel(note);
+                  scheduleSave();
+                }
+              }, 0);
+            }
+          }
+        }
+      });
+
+      // Inicialização
+      applyTheme();
+      applySidebars();
+      renderFileTree();
+      renderActiveNote();
+    })();
+  </script>
+</body>
+</html>

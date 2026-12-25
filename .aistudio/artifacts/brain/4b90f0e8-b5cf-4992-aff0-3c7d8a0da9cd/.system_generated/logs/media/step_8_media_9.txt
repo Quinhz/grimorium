@@ -1,0 +1,46 @@
+/**
+ * Configuração opcional do modo Online Restrito (BYO Firebase).
+ *
+ * Enquanto as variáveis VITE_FIREBASE_* não forem preenchidas no projeto
+ * (ex.: na Netlify ou em outro projeto Firebase), o Yuki permanece 100%
+ * local-first sem importar SDK de nuvem nem fazer chamadas externas.
+ */
+
+export interface OnlineConfigStatus {
+  configured: boolean;
+  projectId: string;
+  adminEmailConfigured: boolean;
+  dailyPacketLimit: number;
+  missingFields: string[];
+}
+
+const REQUIRED_ENV_KEYS = [
+  ['VITE_FIREBASE_API_KEY', () => import.meta.env.VITE_FIREBASE_API_KEY],
+  ['VITE_FIREBASE_AUTH_DOMAIN', () => import.meta.env.VITE_FIREBASE_AUTH_DOMAIN],
+  ['VITE_FIREBASE_PROJECT_ID', () => import.meta.env.VITE_FIREBASE_PROJECT_ID],
+  ['VITE_FIREBASE_APP_ID', () => import.meta.env.VITE_FIREBASE_APP_ID],
+] as const;
+
+export function getOnlineConfigStatus(): OnlineConfigStatus {
+  const missingFields: string[] = [];
+  for (const [key, getter] of REQUIRED_ENV_KEYS) {
+    const val = String(getter() ?? '').trim();
+    if (!val) missingFields.push(key);
+  }
+
+  const projectId = String(import.meta.env.VITE_FIREBASE_PROJECT_ID ?? '').trim();
+  const adminEmail = String(import.meta.env.VITE_YUKI_ADMIN_EMAIL ?? '').trim();
+  const rawLimit = Number(import.meta.env.VITE_YUKI_DAILY_PACKET_LIMIT ?? 250);
+  const dailyPacketLimit =
+    Number.isFinite(rawLimit) && rawLimit >= 10 && rawLimit <= 2000
+      ? Math.round(rawLimit)
+      : 250;
+
+  return {
+    configured: missingFields.length === 0,
+    projectId,
+    adminEmailConfigured: adminEmail.length > 0,
+    dailyPacketLimit,
+    missingFields,
+  };
+}

@@ -1,0 +1,267 @@
+import type { SheetTabId, SocialSkillName } from '../types';
+
+export const APP_VERSION = '27.0-beta';
+
+export const STORAGE_KEY = 'yuki_v1';
+export const USER_STORAGE_KEY = 'yuki_user_v1';
+export const SETTINGS_STORAGE_KEY = 'grimorio_settings_v1';
+export const CUSTOM_SPELLS_KEY = 'grimorio_custom_spells_v1';
+export const WELCOME_SEEN_KEY = 'yuki_welcome_seen_v1';
+export const PLUGINS_STORAGE_KEY = 'yuki_plugins_v1';
+export const MSG_CHATS_STORAGE_KEY = 'yuki_msg_chats_v1';
+export const MSG_IDENTITY_STORAGE_KEY = 'yuki_msg_identity_v1';
+export const MESA_MSG_STORAGE_KEY = 'yuki_mesa_msg_v1';
+export const MESA_CHANNEL_STORAGE_KEY = 'yuki_mesa_channel_v1';
+export const MSG_HIDDEN_IDS_STORAGE_KEY = 'yuki_msg_hidden_ids_v1';
+
+export const CORE_GRIMORIO_PLUGIN_ID = 'core:grimorio-do-coracao';
+export const CORE_MSG_PLUGIN_ID = 'core:msg';
+export const CORE_MUSGA_PLUGIN_ID = 'core:musga';
+export const MUSGA_PREFS_STORAGE_KEY = 'yuki_musga_prefs_v1';
+export const MUSGA_MAX_TRACK_BYTES = 6 * 1024 * 1024; // 6 MB por áudio (~8 MB JSON P2P)
+export const MAX_PERSONA_SPELLS = 16;
+export const DELETE_FOR_ALL_WINDOW_MS = 15 * 60 * 1000; // 15 min para jogadores; Mestre ignora limite
+
+export const CLASSES = [
+  'Emergentes',
+  'Cartas-Coringa',
+  'Sombras',
+  'Supressores',
+  'Tochas',
+];
+
+export const ARCANA_OPTIONS = [
+  '',
+  'O Tolo',
+  'O Mago',
+  'A Sacerdotisa',
+  'A Imperatriz',
+  'O Imperador',
+  'O Hierofante',
+  'Os Amantes',
+  'A Carruagem',
+  'A Justiça',
+  'O Eremita',
+  'A Fortuna',
+  'A Força',
+  'O Enforcado',
+  'A Morte',
+  'A Temperança',
+  'O Demônio',
+  'A Torre',
+  'A Estrela',
+  'A Lua',
+  'O Sol',
+  'O Julgamento',
+  'O Mundo',
+  'Aeon',
+  'O Coringa',
+  'A Fome',
+  'O Universo',
+];
+
+export const PERSONA_TYPES = [
+  'Físico',
+  'Fogo',
+  'Gelo',
+  'Vento',
+  'Raio',
+  'Nuclear',
+  'PSY',
+  'Luz',
+  'Trevas',
+  'Buff',
+  'Debuff',
+  'Cura',
+  'Status',
+  'Intel',
+  'Defesa',
+  'Miscelânea',
+  'Onipotente',
+];
+
+export const RESISTANCE_TYPES = [
+  'Físico',
+  'Fogo',
+  'Gelo',
+  'Vento',
+  'Raio',
+  'Nuclear',
+  'PSY',
+  'Luz',
+  'Trevas',
+  'Status',
+  'Intel',
+];
+
+export const SOCIAL_SKILLS: SocialSkillName[] = [
+  'Conhecimento',
+  'Disciplina',
+  'Empatia',
+  'Charme',
+  'Expressão',
+  'Coragem',
+];
+
+export const SOCIAL_TIER_ROMAN = ['0', 'I', 'II', 'III', 'IV', 'V'] as const;
+
+export const SOCIAL_SKILL_TITLES: Record<
+  SocialSkillName,
+  readonly [string, string, string, string, string, string]
+> = {
+  Conhecimento: ['Preguiçoso', 'Ciente', 'Sabido', 'Estudado', 'Enciclopédico', 'Erudita'],
+  Disciplina: ['Desatento', 'Decente', 'Persistente', 'Minucioso', 'Magistral', 'Transcendente'],
+  Empatia: ['Indiferente', 'Inofensivo', 'Gentil', 'Generoso', 'Altruísta', 'Angelical'],
+  Charme: ['Sem Graça', 'Existente', 'Confiante', 'Suave', 'Popular', 'Debonair'],
+  Expressão: ['Monótono', 'Rudimentar', 'Eloquente', 'Inspirador', 'Tocante', 'Fascinante'],
+  Coragem: ['Tímido', 'Comum', 'Determinado', 'Firme', 'Destemido', 'Fodão'],
+};
+
+/** Exact thresholds from Grimório do Coração V4.19 (p. 60): 0-4, 5-14, 15-29, 30-54, 55-79, 80+ */
+export function getSocialSkillTier(points: number): number {
+  const pts = Number(points) || 0;
+  if (pts >= 80) return 5;
+  if (pts >= 55) return 4;
+  if (pts >= 30) return 3;
+  if (pts >= 15) return 2;
+  if (pts >= 5) return 1;
+  return 0;
+}
+
+export function getSocialSkillDefaultTitle(skill: SocialSkillName, tier: number): string {
+  const list = SOCIAL_SKILL_TITLES[skill];
+  return list[Math.max(0, Math.min(5, tier))] ?? list[0];
+}
+
+export function isDefaultSocialTitle(skill: SocialSkillName, title: string): boolean {
+  if (!title.trim()) return true;
+  return SOCIAL_SKILL_TITLES[skill].includes(title.trim());
+}
+
+/** XP cumulative totals for Levels 1..20 (p. 48) */
+export const XP_TABLE: readonly number[] = [
+  0, 300, 900, 1800, 3000, 4500, 6300, 8400, 10800, 13500,
+  16500, 19800, 23400, 27300, 31500, 36000, 40800, 45900, 51300, 57000,
+];
+
+export function getNextLevelXp(level: number): number | null {
+  const lvl = Math.max(1, Math.floor(Number(level) || 1));
+  if (lvl >= XP_TABLE.length) return null;
+  return XP_TABLE[lvl];
+}
+
+/** Sombras Essência Cognitiva PM progression (p. 26): starts 3 at Lv1, +1 even, +2 odd */
+export function calculateShadowEssenceBasePm(level: number): number {
+  const lvl = Math.max(1, Math.floor(Number(level) || 1));
+  let total = 3;
+  for (let i = 2; i <= lvl; i++) {
+    total += i % 2 === 0 ? 1 : 2;
+  }
+  return total;
+}
+
+export function getPersonaSlotHint(charClass: string): string {
+  switch (charClass) {
+    case 'Emergentes':
+      return 'Emergente: 1 Persona inicial (tipos de magia irrestritos).';
+    case 'Cartas-Coringa':
+      return 'Carta-Coringa: até 8 Personas armazenadas.';
+    case 'Sombras':
+      return 'Sombra: usa Essência Cognitiva e pode cultivar Personas.';
+    case 'Supressores':
+      return 'Supressor: 1 Persona inicial focada em supressão e combate físico.';
+    case 'Tochas':
+      return 'Tocha: capacidade ilimitada de Personas armazenadas.';
+    default:
+      return 'PM = 5 + Nível + Bônus. Limite de 16 magias por Persona.';
+  }
+}
+
+export const ATTR_INFO: ReadonlyArray<readonly [keyof import('../types').CharacterAttributes, string]> = [
+  ['FOR', 'Força'],
+  ['MAG', 'Magia'],
+  ['TEC', 'Técnica'],
+  ['AGI', 'Agilidade'],
+  ['VIT', 'Vitalidade'],
+  ['SOR', 'Sorte'],
+];
+
+export const SHEET_TABS: ReadonlyArray<{ id: SheetTabId; label: string }> = [
+  { id: 'identidade', label: 'Identidade' },
+  { id: 'atributos', label: 'Atributos' },
+  { id: 'aspectos', label: 'Aspectos' },
+  { id: 'sociais', label: 'Sociais' },
+  { id: 'personas', label: 'Personas' },
+  { id: 'equipamento', label: 'Equipamento' },
+  { id: 'confidentes', label: 'Confidentes' },
+  { id: 'extras', label: 'Extras' },
+];
+
+export const SPELL_HEADER_MAP: Record<string, keyof import('../types').Spell> = {
+  nome: 'name',
+  name: 'name',
+  tipo: 'type',
+  type: 'type',
+  categoria: 'category',
+  category: 'category',
+  tier: 'tier',
+  alcance: 'range',
+  range: 'range',
+  alvo: 'target',
+  target: 'target',
+  usos: 'uses',
+  uses: 'uses',
+  reprimir: 'repress',
+  repress: 'repress',
+  efeito: 'effect',
+  effect: 'effect',
+};
+
+export const CHANGELOG: ReadonlyArray<{
+  version: string;
+  date: string;
+  changes: string[];
+}> = [
+  {
+    version: 'v27.0-beta',
+    date: 'Atual',
+    changes: [
+      'Barra lateral esquerda (perfil e navegação) e cabeçalho mobile fixados corretamente durante a rolagem em telas longas, como o Editor de Sistema.',
+      'Barra de ações (Salvar/Cancelar) mantida fixa no topo do Editor de Sistema.',
+      'Pareamento P2P aprimorado com suporte local instantâneo entre abas e divisão automática de fichas grandes.',
+    ],
+  },
+  {
+    version: 'v0.14.0',
+    date: 'Anterior',
+    changes: [
+      'Revisão completa pelo livro Grimório do Coração V4.19 (16 magias por Persona, Tiers Sociais 0–V, Energia negativa com fadiga, Cargas de Sorte, Portas da Morte, XP, Afinidades Anular/Refletir/Drenar e Essência Cognitiva para Sombras).',
+      'Catálogo nativo oficial de magias integrado em Adicionar Magia e atalhos rápidos de rolagem no modal de dados.',
+      'Nova aba Plugins com Core Plugins (Grimório do Coração) e Meus Plugins (criação, edição, importação e exportação de outros sistemas de RPG).',
+    ],
+  },
+  {
+    version: 'v0.13.0',
+    date: 'Anterior',
+    changes: [
+      'Interface redesenhada em estilo minimalista: sem neon, sem emojis, sem bordas desnecessárias.',
+      'Layout da home, ficha, biblioteca e modais alinhado em desktop e mobile.',
+      'Temas Claro e Escuro minimalistas com contraste calibrado.',
+      'Diálogos de confirmação integrados no app e agrupamento limpo na aba Extras.',
+    ],
+  },
+  {
+    version: 'v0.12.0-alpha',
+    date: '27/10/2026',
+    changes: [
+      'Reestruturação dos módulos e consolidação do grid de fichas.',
+    ],
+  },
+  {
+    version: 'v0.11.1-alpha',
+    date: '25/10/2026',
+    changes: [
+      'Leitor de PDF com double-buffering e navegação por teclado e swipe.',
+    ],
+  },
+];

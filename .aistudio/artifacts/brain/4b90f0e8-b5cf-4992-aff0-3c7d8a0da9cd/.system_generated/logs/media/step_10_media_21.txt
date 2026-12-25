@@ -1,0 +1,257 @@
+import React, { useEffect, useRef, useState } from 'react';
+import jsQR from 'jsqr';
+import { Camera, ImageUp, X } from 'lucide-react';
+
+interface QrScannerModalProps {
+  open: boolean;
+  title?: string;
+  subtitle?: string;
+  onScan: (value: string) => void;
+  onClose: () => void;
+}
+
+export const QrScannerModal: React.FC<QrScannerModalProps> = ({
+  open,
+  title = 'Ler QR Code',
+  subtitle = 'Aponte a câmera para o QR Code ou envie uma imagem.',
+  onScan,
+  onClose,
+}) => {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const scannedRef = useRef(false);
+  const onScanRef = useRef(onScan);
+  const onCloseRef = useRef(onClose);
+  onScanRef.current = onScan;
+  onCloseRef.current = onClose;
+
+  const [cameraError, setCameraError] = useState<string | null>(null);
+  const [manualCode, setManualCode] = useState('');
+  const [imageError, setImageError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    scannedRef.current = false;
+    setCameraError(null);
+    setImageError(null);
+    setManualCode('');
+
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onCloseRef.current();
+    };
+    window.addEventListener('keydown', onKey);
+
+    let cancelled = false;
+    let timer: number | null = null;
+
+    const stopStream = () => {
+      if (timer !== null) {
+        window.clearInterval(timer);
+        timer = null;
+      }
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((t) => t.stop());
+        streamRef.current = null;
+      }
+    };
+
+    const startCamera = async () => {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        setCameraError('Câmera indisponível neste navegador. Use uma imagem ou cole o código.');
+        return;
+      }
+      try {
+        let stream: MediaStream;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: 'environment' } },
+            audio: false,
+          });
+        } catch {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: true,
+            audio: false,
+          });
+        }
+        if (cancelled) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        streamRef.current = stream;
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          await videoRef.current.play().catch(() => {});
+        }
+
+        timer = window.setInterval(() => {
+          if (scannedRef.current) return;
+          const video = videoRef.current;
+          const canvas = canvasRef.current;
+          if (!video || !canvas || video.readyState < 2) return;
+          const w = video.videoWidth;
+          const h = video.videoHeight;
+          if (!w || !h) return;
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d', { willReadFrequently: true });
+          if (!ctx) return;
+          ctx.drawImage(video, 0, 0, w, h);
+          const imageData = ctx.getImageData(0, 0, w, h);
+          const decoded = jsQR(imageData.data, w, h, {
+            inversionAttempts: 'attemptBoth',
+          });
+          if (decoded?.data) {
+            scannedRef.current = true;
+            stopStream();
+            onScanRef.current(decoded.data.trim());
+          }
+        }, 180);
+      } catch {
+        if (!cancelled) {
+          setCameraError(
+            'Sem permissão ou câmera indisponível. Envie uma imagem do QR ou cole o código abaixo.'
+          );
+        }
+      }
+    };
+
+    startCamera();
+
+    return () => {
+      cancelled = true;
+      window.removeEventListener('keydown', onKey);
+      stopStream();
+    };
+  }, [open]);
+
+  const handleDecodeImageFile = (file: File) => {
+    setImageError(null);
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = img.width;
+        canvas.height = img.height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          setImageError('Não foi possível ler a imagem.');
+          return;
+        }
+        ctx.drawImage(img, 0, 0);
+        const imageData = ctx.getImageData(0, 0, img.width, img.height);
+        const decoded = jsQR(imageData.data, img.width, img.height, {
+          inversionAttempts: 'attemptBoth',
+        });
+        if (decoded?.data) {
+          onScan(decoded.data.trim());
+        } else {
+          setImageError('Nenhum QR Code reconhecido nessa imagem.');
+        }
+      };
+      img.onerror = () => setImageError('Arquivo de imagem inválido.');
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  if (!open) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-[2px]"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="w-full max-w-md rounded-2xl bg-[var(--bg-surface)] p-5 shadow-2xl space-y-4">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 className="text-base font-semibold text-[var(--text-primary)]">{title}</h2>
+            <p className="mt-0.5 text-xs text-[var(--text-secondary)]">{subtitle}</p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+            aria-label="Fechar leitor"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {!cameraError ? (
+          <div className="relative aspect-square w-full overflow-hidden rounded-xl bg-black">
+            <video
+              ref={videoRef}
+              playsInline
+              muted
+              className="h-full w-full object-cover"
+            />
+            <div className="pointer-events-none absolute inset-8 rounded-2xl border border-white/50" />
+            <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 rounded-lg bg-black/60 px-2.5 py-1 text-[11px] text-white">
+              Procurando QR Code...
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-col items-center justify-center rounded-xl bg-[var(--bg-subtle)] px-5 py-8 text-center">
+            <Camera className="h-6 w-6 text-[var(--text-muted)]" />
+            <p className="mt-2 text-xs text-[var(--text-secondary)]">{cameraError}</p>
+          </div>
+        )}
+
+        <canvas ref={canvasRef} className="hidden" />
+
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--bg-subtle)] px-3 py-2 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle-hover)] transition-colors"
+          >
+            <ImageUp className="h-3.5 w-3.5" />
+            Ler de uma imagem
+          </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) handleDecodeImageFile(f);
+              e.target.value = '';
+            }}
+          />
+          {imageError && (
+            <span className="text-[11px] text-[var(--danger)]">{imageError}</span>
+          )}
+        </div>
+
+        <div className="border-t border-[var(--divider)] pt-3">
+          <label className="block text-[11px] font-medium text-[var(--text-secondary)]">
+            Ou cole o código manualmente
+          </label>
+          <div className="mt-1.5 flex gap-2">
+            <input
+              type="text"
+              value={manualCode}
+              onChange={(e) => setManualCode(e.target.value)}
+              placeholder="YK1:..."
+              className="font-mono-num flex-1 rounded-lg px-3 py-2 text-xs"
+            />
+            <button
+              type="button"
+              disabled={!manualCode.trim()}
+              onClick={() => onScan(manualCode.trim())}
+              className="rounded-lg bg-[var(--accent)] px-3.5 py-2 text-xs font-medium text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] disabled:opacity-40"
+            >
+              Usar
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

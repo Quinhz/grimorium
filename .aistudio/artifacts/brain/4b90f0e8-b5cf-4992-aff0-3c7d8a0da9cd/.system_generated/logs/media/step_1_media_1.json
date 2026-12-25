@@ -1,0 +1,273 @@
+{
+  "entities": {
+    "UserPublic": {
+      "title": "UserPublic",
+      "description": "Estado de acesso e controle diário de cota de um usuário do modo online restrito (sem PII).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "blocked"]
+        },
+        "role": {
+          "type": "string",
+          "enum": ["user", "admin"]
+        },
+        "invitedByCode": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9\\-]*$"
+        },
+        "quotaDay": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "packetsToday": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "number"
+        }
+      },
+      "required": ["uid", "displayName", "status", "role", "quotaDay", "packetsToday", "createdAt", "updatedAt"]
+    },
+    "UserPrivate": {
+      "title": "UserPrivate",
+      "description": "Dados pessoais (PII) isolados, acessíveis apenas pelo próprio usuário ou Admin Global.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "updatedAt": {
+          "type": "number"
+        }
+      },
+      "required": ["uid", "email", "updatedAt"]
+    },
+    "Invite": {
+      "title": "Invite",
+      "description": "Código de convite limitado criado pelo Admin ou usuário aprovado.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "maxUses": {
+          "type": "number"
+        },
+        "usedCount": {
+          "type": "number"
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "expiresAt": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "number"
+        }
+      },
+      "required": ["code", "ownerUid", "label", "maxUses", "usedCount", "active", "expiresAt", "createdAt"]
+    },
+    "InviteUse": {
+      "title": "InviteUse",
+      "description": "Registro de quem resgatou um convite, permitindo ao dono do convite ou Admin expulsar/revogar.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "kicked"]
+        },
+        "usedAt": {
+          "type": "number"
+        }
+      },
+      "required": ["uid", "displayName", "status", "usedAt"]
+    },
+    "Room": {
+      "title": "Room",
+      "description": "Metadados mínimos de uma sala online (a ponte efêmera; fichas e histórico ficam nos navegadores).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "hostUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "inviteCode": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9\\-]*$"
+        },
+        "memberCount": {
+          "type": "number"
+        },
+        "maxMembers": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "number"
+        }
+      },
+      "required": ["id", "hostUid", "name", "active", "memberCount", "maxMembers", "createdAt", "updatedAt"]
+    },
+    "RoomMember": {
+      "title": "RoomMember",
+      "description": "Participante ativo ou expulso dentro de uma sala online.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "characterName": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "role": {
+          "type": "string",
+          "enum": ["host", "player"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "kicked"]
+        },
+        "joinedAt": {
+          "type": "number"
+        }
+      },
+      "required": ["uid", "displayName", "characterName", "role", "status", "joinedAt"]
+    },
+    "RelayPacket": {
+      "title": "RelayPacket",
+      "description": "Pacote efêmero de ponte (dados, sincronização ou mensagem MSG em texto). Apagado após leitura ou expiração.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fromUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "toUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-*]+$"
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["roll", "sheet_patch", "msg_text", "session_snapshot", "admin_notice", "system"]
+        },
+        "payload": {
+          "type": "string",
+          "maxLength": 8192
+        },
+        "createdAt": {
+          "type": "number"
+        },
+        "expiresAt": {
+          "type": "number"
+        }
+      },
+      "required": ["id", "fromUid", "toUid", "kind", "payload", "createdAt", "expiresAt"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserPublic" },
+      "description": "Status de aprovação e contador diário de pacotes por usuário (sem e-mail)."
+    },
+    "/users/{uid}/private/info": {
+      "schema": { "$ref": "#/entities/UserPrivate" },
+      "description": "E-mail e dados privados isolados (PII)."
+    },
+    "/invites/{code}": {
+      "schema": { "$ref": "#/entities/Invite" },
+      "description": "Convites criados pelo Admin ou por usuários aprovados."
+    },
+    "/invites/{code}/uses/{uid}": {
+      "schema": { "$ref": "#/entities/InviteUse" },
+      "description": "Registro de quem resgatou o convite (permite expulsão)."
+    },
+    "/rooms/{roomId}": {
+      "schema": { "$ref": "#/entities/Room" },
+      "description": "Metadados da sala online."
+    },
+    "/rooms/{roomId}/members/{uid}": {
+      "schema": { "$ref": "#/entities/RoomMember" },
+      "description": "Membros ativos e expulsos da sala."
+    },
+    "/rooms/{roomId}/packets/{packetId}": {
+      "schema": { "$ref": "#/entities/RelayPacket" },
+      "description": "Ponte efêmera de mensagens e eventos da sala (sem imagens pesadas)."
+    }
+  }
+}

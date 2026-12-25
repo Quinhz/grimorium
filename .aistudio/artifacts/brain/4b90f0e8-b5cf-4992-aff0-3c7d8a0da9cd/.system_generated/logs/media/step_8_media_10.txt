@@ -1,0 +1,662 @@
+import type { P2PMessage } from '../types';
+
+const SIGNAL_PREFIX = 'YK1:';
+const BC_CHANNEL_NAME = 'yuki-p2p-v1';
+const MAX_CHUNK_LEN = 16000;
+const MAX_CHUNKS = 600; // ~9.6 MB JSON capacity (supports 4 MB GIF base64 payloads)
+const RTC_BUFFER_HIGH_WATER = 256 * 1024;
+const RTC_BUFFER_LOW_WATER = 64 * 1024;
+
+const RTC_CONFIG: RTCConfiguration = {
+  iceCandidatePoolSize: 2,
+  iceServers: [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: 'stun:stun2.l.google.com:19302' },
+    { urls: 'stun:stun.cloudflare.com:3478' },
+  ],
+};
+
+interface SignalPayload {
+  t: RTCSdpType;
+  s: string;
+  k?: string;
+}
+
+interface ChunkEnvelope {
+  __yk: 1;
+  id: string;
+  i: number;
+  n: number;
+  d: string;
+}
+
+type BroadcastEnvelope =
+  | { kind: 'bc:open'; from: string; to: string }
+  | { kind: 'bc:ack'; from: string; to: string }
+  | { kind: 'bc:msg'; from: string; to: string; data: string }
+  | { kind: 'bc:close'; from: string; to: string };
+
+function makeSessionId(): string {
+  try {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      return crypto.randomUUID().replace(/-/g, '').slice(0, 12);
+    }
+  } catch {
+    // fallback below
+  }
+  return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function openBroadcastChannel(): BroadcastChannel | null {
+  try {
+    if (typeof BroadcastChannel !== 'undefined') {
+      return new BroadcastChannel(BC_CHANNEL_NAME);
+    }
+  } catch {
+    // BroadcastChannel unavailable or blocked
+  }
+  return null;
+}
+
+export function encodeSignalPayload(
+  desc: RTCSessionDescriptionInit,
+  sessionId?: string
+): string {
+  const payload: SignalPayload = { t: desc.type, s: desc.sdp || '' };
+  if (sessionId) payload.k = sessionId;
+  const json = JSON.stringify(payload);
+  const bytes = new TextEncoder().encode(json);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return SIGNAL_PREFIX + btoa(binary);
+}
+
+export function decodeSignalPayload(
+  raw: string
+): { desc: RTCSessionDescriptionInit; sessionId?: string } {
+  const trimmed = raw.trim();
+  const idx = trimmed.indexOf(SIGNAL_PREFIX);
+  if (idx === -1) {
+    throw new Error('Código inválido. Verifique se copiou o código completo.');
+  }
+  const afterPrefix = trimmed.slice(idx + SIGNAL_PREFIX.length);
+  const match = afterPrefix.match(/^[A-Za-z0-9+/=\s]+/);
+  if (!match) {
+    throw new Error('Código inválido. Verifique se copiou o código completo.');
+  }
+  const b64 = match[0].replace(/\s+/g, '');
+  let parsed: Partial<SignalPayload>;
+  try {
+    const binary = atob(b64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    const json = new TextDecoder().decode(bytes);
+    parsed = JSON.parse(json) as Partial<SignalPayload>;
+  } catch {
+    throw new Error('Não foi possível ler o código. Copie novamente completo.');
+  }
+  if (!parsed.t || !parsed.s) {
+    throw new Error('Dados de conexão incompletos.');
+  }
+  return {
+    desc: { type: parsed.t, sdp: parsed.s },
+    sessionId: typeof parsed.k === 'string' && parsed.k ? parsed.k : undefined,
+  };
+}
+
+function waitForIceGathering(pc: RTCPeerConnection, timeoutMs = 3500): Promise<void> {
+  if (pc.iceGatheringState === 'complete') {
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    let settled = false;
+    let earlyTimer: ReturnType<typeof setTimeout> | null = null;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      pc.removeEventListener('icegatheringstatechange', onState);
+      pc.removeEventListener('icecandidate', onCandidate);
+      clearTimeout(timer);
+      if (earlyTimer) clearTimeout(earlyTimer);
+      resolve();
+    };
+    const onState = () => {
+      if (pc.iceGatheringState === 'complete') finish();
+    };
+    const onCandidate = (ev: RTCPeerConnectionIceEvent) => {
+      if (!ev.candidate) {
+        finish();
+        return;
+      }
+      if (ev.candidate.candidate.includes('typ srflx') && !earlyTimer) {
+        earlyTimer = setTimeout(finish, 400);
+      }
+    };
+    const timer = setTimeout(finish, timeoutMs);
+    pc.addEventListener('icegatheringstatechange', onState);
+    pc.addEventListener('icecandidate', onCandidate);
+  });
+}
+
+function createChunkCodec(onMessage: (msg: P2PMessage) => void) {
+  const buffers = new Map<string, { parts: string[]; count: number; total: number }>();
+
+  const encode = (msg: P2PMessage): string[] => {
+    const json = JSON.stringify(msg);
+    if (json.length <= MAX_CHUNK_LEN) {
+      return [json];
+    }
+    const id = makeSessionId();
+    const total = Math.ceil(json.length / MAX_CHUNK_LEN);
+    const out: string[] = [];
+    for (let i = 0; i < total; i++) {
+      const env: ChunkEnvelope = {
+        __yk: 1,
+        id,
+        i,
+        n: total,
+        d: json.slice(i * MAX_CHUNK_LEN, (i + 1) * MAX_CHUNK_LEN),
+      };
+      out.push(JSON.stringify(env));
+    }
+    return out;
+  };
+
+  const receive = (raw: string) => {
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      if (
+        parsed &&
+        typeof parsed === 'object' &&
+        (parsed as Partial<ChunkEnvelope>).__yk === 1
+      ) {
+        const env = parsed as ChunkEnvelope;
+        if (
+          typeof env.id !== 'string' ||
+          typeof env.i !== 'number' ||
+          typeof env.n !== 'number' ||
+          typeof env.d !== 'string' ||
+          env.n <= 0 ||
+          env.n > MAX_CHUNKS ||
+          env.i < 0 ||
+          env.i >= env.n
+        ) {
+          return;
+        }
+        let buf = buffers.get(env.id);
+        if (!buf) {
+          buf = { parts: new Array<string>(env.n), count: 0, total: env.n };
+          buffers.set(env.id, buf);
+        }
+        if (buf.parts[env.i] === undefined) {
+          buf.parts[env.i] = env.d;
+          buf.count += 1;
+        }
+        if (buf.count === buf.total) {
+          buffers.delete(env.id);
+          const full = JSON.parse(buf.parts.join('')) as P2PMessage;
+          onMessage(full);
+        }
+        return;
+      }
+      onMessage(parsed as P2PMessage);
+    } catch {
+      // ignore malformed message
+    }
+  };
+
+  const clear = () => buffers.clear();
+
+  return { encode, receive, clear };
+}
+
+export interface PeerLink {
+  id: string;
+  pc: RTCPeerConnection;
+  channel: RTCDataChannel | null;
+  sessionId: string;
+  close: () => void;
+  send: (msg: P2PMessage) => boolean;
+  /** Internal hook used by acceptHostAnswer for same-browser pairing */
+  _connectBroadcast?: (remoteSessionId: string) => void;
+}
+
+export interface PeerLinkCallbacks {
+  onOpen: () => void;
+  onClose: () => void;
+  onMessage: (msg: P2PMessage) => void;
+  onError?: (reason: string) => void;
+}
+
+function setupDualTransportLink(
+  id: string,
+  role: 'host' | 'client',
+  callbacks: PeerLinkCallbacks,
+  initialRemoteSessionId?: string
+): { link: PeerLink; cleanupPcClose: () => void } {
+  const pc = new RTCPeerConnection(RTC_CONFIG);
+  const localSessionId = makeSessionId();
+  const bc = openBroadcastChannel();
+  const codec = createChunkCodec(callbacks.onMessage);
+
+  let remoteSessionId: string | undefined = initialRemoteSessionId;
+  let transport: 'rtc' | 'bc' | null = null;
+  let opened = false;
+  let closed = false;
+  let suppressPcEvents = false;
+  let bcRetryTimer: ReturnType<typeof setTimeout> | null = null;
+  let sendQueue: Promise<void> = Promise.resolve();
+  let queuedChunkCount = 0;
+
+  const fireOpen = (via: 'rtc' | 'bc') => {
+    if (closed) return;
+    if (transport && transport !== via) return;
+    transport = via;
+    if (opened) return;
+    opened = true;
+    if (bcRetryTimer) {
+      clearTimeout(bcRetryTimer);
+      bcRetryTimer = null;
+    }
+    if (via === 'bc') {
+      // Same-browser link won; close unused RTCPeerConnection quietly
+      suppressPcEvents = true;
+      try {
+        link.channel?.close();
+      } catch {
+        // ignore
+      }
+      try {
+        pc.close();
+      } catch {
+        // ignore
+      }
+    }
+    callbacks.onOpen();
+  };
+
+  const fireClose = () => {
+    if (closed) return;
+    closed = true;
+    if (bcRetryTimer) {
+      clearTimeout(bcRetryTimer);
+      bcRetryTimer = null;
+    }
+    codec.clear();
+    try {
+      bc?.close();
+    } catch {
+      // ignore
+    }
+    callbacks.onClose();
+  };
+
+  const closePcQuietly = () => {
+    suppressPcEvents = true;
+    try {
+      link.channel?.close();
+    } catch {
+      // ignore
+    }
+    try {
+      pc.close();
+    } catch {
+      // ignore
+    }
+  };
+
+  const attachChannel = (ch: RTCDataChannel) => {
+    link.channel = ch;
+    try {
+      ch.bufferedAmountLowThreshold = RTC_BUFFER_LOW_WATER;
+    } catch {
+      // ignore if unsupported
+    }
+    ch.onopen = () => fireOpen('rtc');
+    ch.onclose = () => {
+      if (suppressPcEvents || transport === 'bc') return;
+      fireClose();
+    };
+    ch.onerror = () => {
+      if (suppressPcEvents || transport === 'bc') return;
+      callbacks.onError?.('Erro no canal de dados P2P.');
+    };
+    ch.onmessage = (ev) => {
+      if (suppressPcEvents || transport === 'bc') return;
+      codec.receive(String(ev.data));
+    };
+    if (ch.readyState === 'open') {
+      fireOpen('rtc');
+    }
+  };
+
+  const handlePcState = () => {
+    if (closed || suppressPcEvents || transport === 'bc') return;
+    if (pc.connectionState === 'failed' || pc.iceConnectionState === 'failed') {
+      callbacks.onError?.(
+        'Não foi possível estabelecer conexão P2P. Verifique a rede ou gere um novo código.'
+      );
+      closePcQuietly();
+      fireClose();
+    } else if (pc.connectionState === 'closed') {
+      fireClose();
+    }
+  };
+
+  pc.onconnectionstatechange = handlePcState;
+  pc.oniceconnectionstatechange = handlePcState;
+
+  if (bc) {
+    bc.onmessage = (ev: MessageEvent<BroadcastEnvelope>) => {
+      const msg = ev.data;
+      if (!msg || typeof msg !== 'object' || msg.to !== localSessionId || closed) {
+        return;
+      }
+      if (msg.kind === 'bc:open') {
+        if (transport === 'rtc') return;
+        remoteSessionId = msg.from;
+        try {
+          bc.postMessage({
+            kind: 'bc:ack',
+            from: localSessionId,
+            to: msg.from,
+          } satisfies BroadcastEnvelope);
+        } catch {
+          return;
+        }
+        fireOpen('bc');
+      } else if (msg.kind === 'bc:ack') {
+        if (transport === 'rtc') return;
+        if (remoteSessionId && msg.from !== remoteSessionId) return;
+        remoteSessionId = msg.from;
+        fireOpen('bc');
+      } else if (msg.kind === 'bc:msg') {
+        if (transport !== 'bc' || msg.from !== remoteSessionId) return;
+        codec.receive(msg.data);
+      } else if (msg.kind === 'bc:close') {
+        if (transport === 'bc' && msg.from === remoteSessionId) {
+          fireClose();
+        }
+      }
+    };
+  }
+
+  const link: PeerLink = {
+    id,
+    pc,
+    channel: null,
+    sessionId: localSessionId,
+    close: () => {
+      if (transport === 'bc' && bc && remoteSessionId) {
+        try {
+          bc.postMessage({
+            kind: 'bc:close',
+            from: localSessionId,
+            to: remoteSessionId,
+          } satisfies BroadcastEnvelope);
+        } catch {
+          // ignore
+        }
+      }
+      closePcQuietly();
+      if (!closed) {
+        closed = true;
+        if (bcRetryTimer) {
+          clearTimeout(bcRetryTimer);
+          bcRetryTimer = null;
+        }
+        codec.clear();
+        try {
+          bc?.close();
+        } catch {
+          // ignore
+        }
+      }
+    },
+    send: (msg: P2PMessage) => {
+      if (closed || !opened) return false;
+      let chunks: string[];
+      try {
+        chunks = codec.encode(msg);
+      } catch {
+        return false;
+      }
+      if (chunks.length > MAX_CHUNKS) return false;
+
+      if (transport === 'bc') {
+        if (!bc || !remoteSessionId) return false;
+        if (chunks.length <= 32 && queuedChunkCount === 0) {
+          try {
+            for (const data of chunks) {
+              bc.postMessage({
+                kind: 'bc:msg',
+                from: localSessionId,
+                to: remoteSessionId,
+                data,
+              } satisfies BroadcastEnvelope);
+            }
+            return true;
+          } catch {
+            return false;
+          }
+        }
+        const targetRemote = remoteSessionId;
+        queuedChunkCount += chunks.length;
+        sendQueue = sendQueue
+          .then(async () => {
+            for (let i = 0; i < chunks.length; i++) {
+              if (closed || !bc) break;
+              try {
+                bc.postMessage({
+                  kind: 'bc:msg',
+                  from: localSessionId,
+                  to: targetRemote,
+                  data: chunks[i],
+                } satisfies BroadcastEnvelope);
+              } catch {
+                break;
+              }
+              if ((i + 1) % 24 === 0) {
+                await new Promise((r) => setTimeout(r, 0));
+              }
+            }
+          })
+          .finally(() => {
+            queuedChunkCount = Math.max(0, queuedChunkCount - chunks.length);
+          });
+        return true;
+      }
+
+      const ch = link.channel;
+      if (!ch || ch.readyState !== 'open') return false;
+      if (chunks.length <= 8 && queuedChunkCount === 0 && ch.bufferedAmount < RTC_BUFFER_HIGH_WATER) {
+        try {
+          for (const data of chunks) {
+            ch.send(data);
+          }
+          return true;
+        } catch {
+          return false;
+        }
+      }
+
+      queuedChunkCount += chunks.length;
+      sendQueue = sendQueue
+        .then(async () => {
+          const waitForBuffer = () =>
+            new Promise<void>((resolve) => {
+              if (closed || ch.readyState !== 'open' || ch.bufferedAmount <= RTC_BUFFER_LOW_WATER) {
+                resolve();
+                return;
+              }
+              let settled = false;
+              const done = () => {
+                if (settled) return;
+                settled = true;
+                ch.removeEventListener('bufferedamountlow', done);
+                clearTimeout(timer);
+                resolve();
+              };
+              const timer = setTimeout(done, 120);
+              ch.addEventListener('bufferedamountlow', done, { once: true });
+            });
+
+          for (let i = 0; i < chunks.length; i++) {
+            if (closed || ch.readyState !== 'open') break;
+            if (ch.bufferedAmount >= RTC_BUFFER_HIGH_WATER) {
+              await waitForBuffer();
+              if (closed || ch.readyState !== 'open') break;
+            }
+            try {
+              ch.send(chunks[i]);
+            } catch {
+              await waitForBuffer();
+              if (closed || ch.readyState !== 'open') break;
+              try {
+                ch.send(chunks[i]);
+              } catch {
+                break;
+              }
+            }
+            if ((i + 1) % 32 === 0) {
+              await new Promise((r) => setTimeout(r, 0));
+            }
+          }
+        })
+        .finally(() => {
+          queuedChunkCount = Math.max(0, queuedChunkCount - chunks.length);
+        });
+      return true;
+    },
+    _connectBroadcast: (targetSessionId: string) => {
+      if (closed || !bc || !targetSessionId || transport === 'rtc') return;
+      remoteSessionId = targetSessionId;
+      const sendOpen = () => {
+        if (closed || transport) return;
+        try {
+          bc.postMessage({
+            kind: 'bc:open',
+            from: localSessionId,
+            to: targetSessionId,
+          } satisfies BroadcastEnvelope);
+        } catch {
+          // ignore
+        }
+      };
+      sendOpen();
+      bcRetryTimer = setTimeout(sendOpen, 150);
+    },
+  };
+
+  if (role === 'host') {
+    const channel = pc.createDataChannel('yuki-p2p', { ordered: true });
+    attachChannel(channel);
+  } else {
+    pc.ondatachannel = (ev) => {
+      attachChannel(ev.channel);
+    };
+  }
+
+  return { link, cleanupPcClose: closePcQuietly };
+}
+
+export async function createHostOfferLink(
+  id: string,
+  callbacks: PeerLinkCallbacks
+): Promise<{ link: PeerLink; offerCode: string }> {
+  const { link } = setupDualTransportLink(id, 'host', callbacks);
+  const offer = await link.pc.createOffer();
+  await link.pc.setLocalDescription(offer);
+  await waitForIceGathering(link.pc);
+
+  if (!link.pc.localDescription) {
+    throw new Error('Não foi possível gerar o código da oferta.');
+  }
+
+  return {
+    link,
+    offerCode: encodeSignalPayload(link.pc.localDescription, link.sessionId),
+  };
+}
+
+export async function acceptHostAnswer(
+  link: PeerLink,
+  answerCode: string
+): Promise<void> {
+  const { desc: answerDesc, sessionId: remoteSessionId } =
+    decodeSignalPayload(answerCode);
+  if (answerDesc.type !== 'answer') {
+    throw new Error('Este código não é uma resposta válida.');
+  }
+
+  // Trigger instant same-browser pairing when both tabs share the same origin
+  if (remoteSessionId && link._connectBroadcast) {
+    link._connectBroadcast(remoteSessionId);
+  }
+
+  // Give BroadcastChannel a brief head start so same-tab/same-browser pairs skip WebRTC completely
+  if (remoteSessionId) {
+    await new Promise((r) => setTimeout(r, 80));
+  }
+
+  if (link.pc.signalingState === 'closed') {
+    return;
+  }
+  if (
+    link.pc.signalingState === 'stable' &&
+    link.pc.remoteDescription?.type === 'answer'
+  ) {
+    return;
+  }
+  if (link.pc.signalingState !== 'have-local-offer') {
+    throw new Error(
+      'Este convite não está mais aguardando resposta. Gere um novo código.'
+    );
+  }
+  try {
+    await link.pc.setRemoteDescription(answerDesc);
+  } catch (err) {
+    if ((link.pc.signalingState as RTCSignalingState) === 'closed') {
+      return;
+    }
+    throw err;
+  }
+}
+
+export async function createClientAnswerLink(
+  id: string,
+  offerCode: string,
+  callbacks: PeerLinkCallbacks
+): Promise<{ link: PeerLink; answerCode: string }> {
+  const { desc: offerDesc, sessionId: remoteSessionId } =
+    decodeSignalPayload(offerCode);
+  if (offerDesc.type !== 'offer') {
+    throw new Error('Este código não é um convite válido.');
+  }
+
+  const { link } = setupDualTransportLink(
+    id,
+    'client',
+    callbacks,
+    remoteSessionId
+  );
+
+  await link.pc.setRemoteDescription(offerDesc);
+  const answer = await link.pc.createAnswer();
+  await link.pc.setLocalDescription(answer);
+  await waitForIceGathering(link.pc);
+
+  if (!link.pc.localDescription) {
+    throw new Error('Não foi possível gerar o código de resposta.');
+  }
+
+  return {
+    link,
+    answerCode: encodeSignalPayload(link.pc.localDescription, link.sessionId),
+  };
+}

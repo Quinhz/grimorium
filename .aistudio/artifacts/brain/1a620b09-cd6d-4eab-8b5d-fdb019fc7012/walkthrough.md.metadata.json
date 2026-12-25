@@ -1,0 +1,5 @@
+{
+  "summary":  "Security audit summary and PoC verification covering Netlify publish bundle hygiene (dist/) and browser DevTools (F12) exposure checks.",
+  "updatedAt":  "2026-12-25T13:34:34.680412622Z",
+  "userFacing":  true
+}

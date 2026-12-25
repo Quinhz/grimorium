@@ -1,0 +1,444 @@
+import {
+  CORE_GRIMORIO_PLUGIN_ID,
+  CORE_MSG_PLUGIN_ID,
+  CORE_MUSGA_PLUGIN_ID,
+  PLUGINS_STORAGE_KEY,
+} from './constants';
+import type {
+  Character,
+  CustomCharacterData,
+  CustomSystemSchema,
+  PluginDefinition,
+} from '../types';
+
+function makeId(): string {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+}
+
+export const CORE_GRIMORIO_PLUGIN: PluginDefinition = {
+  id: CORE_GRIMORIO_PLUGIN_ID,
+  name: 'Grimório do Coração (V4.19)',
+  version: '4.19.0',
+  author: 'Core System',
+  description:
+    'Sistema oficial integrado: atributos, derivados (PV, Energia com fadiga, Cargas de Sorte, Portas da Morte), Aspectos, Sociais (0–V), Personas (até 16 magias), Essência Cognitiva, Equipamento e Confidentes.',
+  origin: 'core',
+  kind: 'system',
+  enabled: true,
+  builtin: true,
+  coreSettings: {
+    useNativeSpellCatalog: true,
+    strictCreationHints: true,
+  },
+  updatedAt: 0,
+};
+
+export const CORE_MSG_PLUGIN: PluginDefinition = {
+  id: CORE_MSG_PLUGIN_ID,
+  name: 'MSG',
+  version: '1.0.0',
+  author: 'Core Module',
+  description:
+    'Mensageiro ponto a ponto estilo WhatsApp/SMS sem servidor externo. Adicione chats por QR Code para trocar mensagens e pistas em tempo real durante a história.',
+  origin: 'core',
+  kind: 'module',
+  enabled: true,
+  builtin: true,
+  coreSettings: {
+    notifyOnIncoming: true,
+    allowImages: true,
+  },
+  updatedAt: 0,
+};
+
+export const CORE_MUSGA_PLUGIN: PluginDefinition = {
+  id: CORE_MUSGA_PLUGIN_ID,
+  name: 'Musga',
+  version: '1.0.0',
+  author: 'Core Module',
+  description:
+    'Mesa sonora e gerenciador de áudios para RPG com visualização de capa. Permite que o Mestre organize músicas ambiente e efeitos e sincronize a reprodução ao vivo com os jogadores na Mesa.',
+  origin: 'core',
+  kind: 'module',
+  enabled: true,
+  builtin: true,
+  coreSettings: {
+    syncWithMesa: true,
+    notifyOnTrackChange: true,
+  },
+  updatedAt: 0,
+};
+
+export const TEMPLATE_GENERIC_SYSTEM: CustomSystemSchema = {
+  metaLabel: 'Classe / Arquétipo',
+  levelLabel: 'Nível',
+  attributes: [
+    { id: 'a1', key: 'FOR', label: 'Força', defaultValue: 2 },
+    { id: 'a2', key: 'DES', label: 'Destreza', defaultValue: 2 },
+    { id: 'a3', key: 'CON', label: 'Constituição', defaultValue: 2 },
+    { id: 'a4', key: 'INT', label: 'Inteligência', defaultValue: 2 },
+    { id: 'a5', key: 'SAB', label: 'Sabedoria', defaultValue: 2 },
+    { id: 'a6', key: 'CAR', label: 'Carisma', defaultValue: 2 },
+  ],
+  resources: [
+    {
+      id: 'r1',
+      key: 'pv',
+      label: 'Pontos de Vida',
+      defaultMax: 20,
+      formula: '10 + CON * 5 + NIVEL * 3',
+      allowNegative: false,
+    },
+    {
+      id: 'r2',
+      key: 'mana',
+      label: 'Energia / Mana',
+      defaultMax: 10,
+      formula: '5 + INT * 2 + NIVEL',
+      allowNegative: false,
+    },
+  ],
+  skills: [
+    { id: 's1', name: 'Atletismo', defaultValue: 0, attributeKey: 'FOR' },
+    { id: 's2', name: 'Furtividade', defaultValue: 0, attributeKey: 'DES' },
+    { id: 's3', name: 'Investigação', defaultValue: 0, attributeKey: 'INT' },
+    { id: 's4', name: 'Percepção', defaultValue: 0, attributeKey: 'SAB' },
+    { id: 's5', name: 'Persuasão', defaultValue: 0, attributeKey: 'CAR' },
+  ],
+  fields: [
+    {
+      id: 'f1',
+      key: 'origem',
+      label: 'Origem / Conceito',
+      multiline: false,
+      placeholder: 'Ex.: Viajante, Estudioso...',
+    },
+    {
+      id: 'f2',
+      key: 'tracos',
+      label: 'Traços & Condições',
+      multiline: true,
+      placeholder: 'Características marcantes do personagem',
+    },
+  ],
+  lists: [
+    { id: 'l1', key: 'poderes', label: 'Habilidades & Poderes', itemLabel: 'Poder' },
+    { id: 'l2', key: 'inventario', label: 'Inventário & Equipamento', itemLabel: 'Item' },
+  ],
+  diceShortcuts: [
+    { id: 'd1', label: 'Teste d20', qty: 1, sides: 20, modFormula: '0' },
+    { id: 'd2', label: '2d6', qty: 2, sides: 6, modFormula: '0' },
+  ],
+};
+
+export function createEmptyCustomPlugin(): PluginDefinition {
+  return {
+    id: `user:${makeId()}`,
+    name: 'Novo Sistema Customizado',
+    version: '1.0.0',
+    author: 'Autor',
+    description: 'Sistema de RPG personalizado para suas campanhas.',
+    origin: 'user',
+    kind: 'system',
+    enabled: true,
+    builtin: false,
+    systemSchema: JSON.parse(JSON.stringify(TEMPLATE_GENERIC_SYSTEM)) as CustomSystemSchema,
+    updatedAt: Date.now(),
+  };
+}
+
+export function normalizePlugin(raw: unknown): PluginDefinition | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const src = raw as Partial<PluginDefinition>;
+  if (!src.id || typeof src.id !== 'string') return null;
+
+  if (src.id === CORE_GRIMORIO_PLUGIN_ID) {
+    return {
+      ...CORE_GRIMORIO_PLUGIN,
+      enabled: src.enabled !== undefined ? Boolean(src.enabled) : true,
+      coreSettings: {
+        ...CORE_GRIMORIO_PLUGIN.coreSettings,
+        ...(src.coreSettings || {}),
+      },
+      updatedAt: Number(src.updatedAt) || 0,
+    };
+  }
+
+  if (src.id === CORE_MSG_PLUGIN_ID) {
+    return {
+      ...CORE_MSG_PLUGIN,
+      enabled: src.enabled !== undefined ? Boolean(src.enabled) : true,
+      coreSettings: {
+        ...CORE_MSG_PLUGIN.coreSettings,
+        ...(src.coreSettings || {}),
+      },
+      updatedAt: Number(src.updatedAt) || 0,
+    };
+  }
+
+  if (src.id === CORE_MUSGA_PLUGIN_ID) {
+    return {
+      ...CORE_MUSGA_PLUGIN,
+      enabled: src.enabled !== undefined ? Boolean(src.enabled) : true,
+      coreSettings: {
+        ...CORE_MUSGA_PLUGIN.coreSettings,
+        ...(src.coreSettings || {}),
+      },
+      updatedAt: Number(src.updatedAt) || 0,
+    };
+  }
+
+  const schema: CustomSystemSchema = {
+    metaLabel: src.systemSchema?.metaLabel || 'Classe / Arquétipo',
+    levelLabel: src.systemSchema?.levelLabel || 'Nível',
+    attributes: Array.isArray(src.systemSchema?.attributes)
+      ? src.systemSchema!.attributes.map((a) => ({
+          id: a.id || makeId(),
+          key: String(a.key || 'ATR').trim().slice(0, 12),
+          label: String(a.label || a.key || 'Atributo'),
+          defaultValue: Number(a.defaultValue) || 0,
+        }))
+      : [],
+    resources: Array.isArray(src.systemSchema?.resources)
+      ? src.systemSchema!.resources.map((r) => ({
+          id: r.id || makeId(),
+          key: String(r.key || 'res').trim(),
+          label: String(r.label || 'Recurso'),
+          defaultMax: Number(r.defaultMax) || 10,
+          formula: r.formula ? String(r.formula) : '',
+          allowNegative: Boolean(r.allowNegative),
+        }))
+      : [],
+    skills: Array.isArray(src.systemSchema?.skills)
+      ? src.systemSchema!.skills.map((s) => ({
+          id: s.id || makeId(),
+          name: String(s.name || 'Perícia'),
+          defaultValue: Number(s.defaultValue) || 0,
+          attributeKey: s.attributeKey || '',
+        }))
+      : [],
+    fields: Array.isArray(src.systemSchema?.fields)
+      ? src.systemSchema!.fields.map((f) => ({
+          id: f.id || makeId(),
+          key: String(f.key || 'campo').trim(),
+          label: String(f.label || 'Campo'),
+          multiline: Boolean(f.multiline),
+          placeholder: f.placeholder || '',
+        }))
+      : [],
+    lists: Array.isArray(src.systemSchema?.lists)
+      ? src.systemSchema!.lists.map((l) => ({
+          id: l.id || makeId(),
+          key: String(l.key || 'lista').trim(),
+          label: String(l.label || 'Lista'),
+          itemLabel: l.itemLabel || 'Item',
+        }))
+      : [],
+    diceShortcuts: Array.isArray(src.systemSchema?.diceShortcuts)
+      ? src.systemSchema!.diceShortcuts.map((d) => ({
+          id: d.id || makeId(),
+          label: String(d.label || 'Rolagem'),
+          qty: Math.max(1, Number(d.qty) || 1),
+          sides: Math.max(2, Number(d.sides) || 20),
+          modFormula: d.modFormula || '0',
+        }))
+      : [],
+  };
+
+  return {
+    id: src.id,
+    name: String(src.name || 'Plugin sem nome'),
+    version: String(src.version || '1.0.0'),
+    author: String(src.author || 'Comunidade'),
+    description: String(src.description || ''),
+    origin: src.origin === 'core' ? 'core' : 'user',
+    kind: src.kind === 'module' ? 'module' : 'system',
+    enabled: src.enabled !== undefined ? Boolean(src.enabled) : true,
+    builtin: Boolean(src.builtin),
+    systemSchema: schema,
+    updatedAt: Number(src.updatedAt) || Date.now(),
+  };
+}
+
+export function loadPlugins(): PluginDefinition[] {
+  try {
+    const raw = localStorage.getItem(PLUGINS_STORAGE_KEY);
+    const list: PluginDefinition[] = raw
+      ? (JSON.parse(raw) as unknown[])
+          .map(normalizePlugin)
+          .filter((p): p is PluginDefinition => p !== null)
+      : [];
+
+    const hasCore = list.some((p) => p.id === CORE_GRIMORIO_PLUGIN_ID);
+    const hasMsg = list.some((p) => p.id === CORE_MSG_PLUGIN_ID);
+    const hasMusga = list.some((p) => p.id === CORE_MUSGA_PLUGIN_ID);
+    let merged = list;
+    if (!hasMusga) merged = [...merged, CORE_MUSGA_PLUGIN];
+    if (!hasMsg) merged = [CORE_MSG_PLUGIN, ...merged];
+    if (!hasCore) merged = [CORE_GRIMORIO_PLUGIN, ...merged];
+    return merged;
+  } catch {
+    return [CORE_GRIMORIO_PLUGIN, CORE_MSG_PLUGIN, CORE_MUSGA_PLUGIN];
+  }
+}
+
+export function savePlugins(plugins: PluginDefinition[]): boolean {
+  try {
+    localStorage.setItem(PLUGINS_STORAGE_KEY, JSON.stringify(plugins));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Safe arithmetic parser for custom system resource & dice formulas (supports +, -, *, /, parentheses, floor(), ceil(), NIVEL, and attribute keys).
+ * Never uses eval() or Function().
+ */
+export function evaluateSystemFormula(
+  formula: string | undefined,
+  fallback: number,
+  attributes: Record<string, number>,
+  level: number
+): number {
+  if (!formula || !formula.trim()) return fallback;
+  try {
+    let expr = formula.trim();
+    // Replace NIVEL / Nível
+    expr = expr.replace(/\bNIVEL\b/gi, String(Math.max(1, Number(level) || 1)));
+    // Replace known attribute keys longest-first
+    const keys = Object.keys(attributes).sort((a, b) => b.length - a.length);
+    for (const k of keys) {
+      const escaped = k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      expr = expr.replace(new RegExp(`\\b${escaped}\\b`, 'gi'), String(Number(attributes[k]) || 0));
+    }
+
+    // Tokenize safe arithmetic expressions
+    const tokens = expr.match(/\d+(?:\.\d+)?|[+\-*/()]|floor|ceil/gi);
+    if (!tokens || tokens.length === 0) return fallback;
+
+    let pos = 0;
+    const peek = () => tokens[pos];
+    const consume = () => tokens[pos++];
+
+    const parseExpr = (): number => {
+      let left = parseTerm();
+      while (peek() === '+' || peek() === '-') {
+        const op = consume();
+        const right = parseTerm();
+        left = op === '+' ? left + right : left - right;
+      }
+      return left;
+    };
+
+    const parseTerm = (): number => {
+      let left = parseFactor();
+      while (peek() === '*' || peek() === '/') {
+        const op = consume();
+        const right = parseFactor();
+        if (op === '*') left *= right;
+        else left = right === 0 ? 0 : left / right;
+      }
+      return left;
+    };
+
+    const parseFactor = (): number => {
+      const tok = peek();
+      if (!tok) return 0;
+      if (tok === '+') {
+        consume();
+        return parseFactor();
+      }
+      if (tok === '-') {
+        consume();
+        return -parseFactor();
+      }
+      if (tok.toLowerCase() === 'floor') {
+        consume();
+        if (peek() === '(') {
+          consume();
+          const val = parseExpr();
+          if (peek() === ')') consume();
+          return Math.floor(val);
+        }
+        return Math.floor(parseFactor());
+      }
+      if (tok.toLowerCase() === 'ceil') {
+        consume();
+        if (peek() === '(') {
+          consume();
+          const val = parseExpr();
+          if (peek() === ')') consume();
+          return Math.ceil(val);
+        }
+        return Math.ceil(parseFactor());
+      }
+      if (tok === '(') {
+        consume();
+        const val = parseExpr();
+        if (peek() === ')') consume();
+        return val;
+      }
+      consume();
+      const num = Number(tok);
+      return Number.isFinite(num) ? num : 0;
+    };
+
+    const result = parseExpr();
+    return Number.isFinite(result) ? Math.round(result * 100) / 100 : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export function buildInitialCustomData(schema: CustomSystemSchema, level = 1): CustomCharacterData {
+  const attributes: Record<string, number> = {};
+  for (const a of schema.attributes) {
+    attributes[a.key] = Number(a.defaultValue) || 0;
+  }
+
+  const resources: Record<string, { current: number; maxBonus: number }> = {};
+  for (const r of schema.resources) {
+    const maxVal = evaluateSystemFormula(r.formula, r.defaultMax, attributes, level);
+    resources[r.key] = { current: maxVal, maxBonus: 0 };
+  }
+
+  const skills: Record<string, number> = {};
+  for (const s of schema.skills) {
+    skills[s.name] = Number(s.defaultValue) || 0;
+  }
+
+  const fields: Record<string, string> = {};
+  for (const f of schema.fields) {
+    fields[f.key] = '';
+  }
+
+  const lists: CustomCharacterData['lists'] = {};
+  for (const l of schema.lists) {
+    lists[l.key] = [];
+  }
+
+  return {
+    archetype: '',
+    attributes,
+    resources,
+    skills,
+    fields,
+    lists,
+    notes: '',
+  };
+}
+
+export function exportPluginJSON(plugin: PluginDefinition): void {
+  const data = JSON.stringify(plugin, null, 2);
+  const blob = new Blob([data], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  const safe = (plugin.name || 'plugin').replace(/[^\w\-À-ÿ]+/g, '-').slice(0, 40);
+  a.download = `plugin-${safe}.json`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}

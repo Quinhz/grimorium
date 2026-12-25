@@ -1,0 +1,6 @@
+{
+  "summary":  "Plano de arquitetura e UX para o novo Criador Dinâmico de Sistemas (Schema v2) do Yuki: editor híbrido (blocos visuais + JSON validado ao vivo), motor seguro de fórmulas e regras condicionais baseado em AST, prévia interativa com modelos prontos e compatibilidade automática com sistemas e fichas existentes.",
+  "updatedAt":  "2026-12-24T18:38:23.537745782Z",
+  "requestFeedback":  true,
+  "userFacing":  true
+}
